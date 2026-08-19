@@ -477,6 +477,10 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
         </div>
       </div>
     </div>
+    <div class="card" style="margin-top:18px">
+      <div class="card-head">Daily Log <span class="tag tag-blue" id="daily-log-tag">--</span></div>
+      <div id="daily-log" style="overflow-x:auto"></div>
+    </div>
   </div>
 </div>
 
@@ -868,6 +872,70 @@ function renderCurrentMonth(){
       ${paceR.map(r=>`<tr style="border-top:1px solid #f1f5f9"><td style="padding:4px 6px;font-weight:500">${r.name}</td><td style="padding:4px 6px;text-align:right;color:#64748b">${r.remaining} KM</td><td style="padding:4px 6px;text-align:right;font-weight:600;color:${r.dailyNeeded>10?'var(--red)':r.dailyNeeded>7?'var(--gold)':'var(--green)'}">${r.dailyNeeded}</td></tr>`).join('')}
     </table>`
     :'<p style="color:var(--muted);font-size:12px;text-align:center;padding:16px">All runners on track! 🎉</p>';
+
+  renderDailyLog(cm, today, days);
+}
+
+// ── DAILY LOG (per-runner × per-day grid, like the source sheet) ──
+function renderDailyLog(cm, today, days){
+  const el=document.getElementById('daily-log');
+  const tagEl=document.getElementById('daily-log-tag');
+  if(!el) return;
+  if(!cm.runners?.length){ el.innerHTML=''; return; }
+  if(tagEl) tagEl.textContent=cm.tab;
+
+  const MI={Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,July:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
+  const mt=(cm.tab||'').match(/^([A-Za-z]+)(\d{4})$/);
+  const now=new Date();
+  const yr=mt?+mt[2]:now.getFullYear();
+  const mo=mt?(MI[mt[1]]!==undefined?MI[mt[1]]:now.getMonth()):now.getMonth();
+  const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+  let maxKm=0;
+  cm.runners.forEach(r=>Object.keys(r.daily||{}).forEach(k=>{const v=r.daily[k];if(v>maxKm)maxKm=v;}));
+  maxKm=maxKm||1;
+
+  const nameTh='position:sticky;left:0;z-index:2;background:#fff;text-align:left;padding:7px 10px;font-size:11px;font-weight:700;color:rgba(15,23,42,.55);border-bottom:1px solid rgba(15,23,42,.08);box-shadow:1px 0 0 rgba(15,23,42,.06)';
+  const dayTh=(bg,bd)=>`text-align:center;padding:5px 0;min-width:34px;font-size:10px;font-weight:700;color:rgba(15,23,42,.5);border-bottom:1px solid rgba(15,23,42,.08);${bg}${bd}`;
+
+  // header rows: day-of-week + day number
+  let dowRow='<th style="'+nameTh+'">Runner</th>';
+  let numRow='<th style="'+nameTh+';font-weight:600"></th>';
+  for(let d=1;d<=days;d++){
+    const dow=DOW[new Date(yr,mo,d).getDay()];
+    const wknd=(dow==='Sat'||dow==='Sun');
+    const isToday=d===today;
+    const bg=isToday?'background:rgba(59,130,246,.12);':wknd?'background:rgba(15,23,42,.03);':'';
+    const bd=isToday?'border-left:2px solid #3b82f6;border-right:2px solid #3b82f6;':'';
+    dowRow+=`<th style="${dayTh(bg,bd)};color:${wknd?'rgba(239,68,68,.6)':'rgba(15,23,42,.4)'}">${dow}</th>`;
+    numRow+=`<th style="${dayTh(bg,bd)}${isToday?'color:#1d4ed8':''}">${String(d).padStart(2,'0')}</th>`;
+  }
+
+  const rows=cm.runners.map((r)=>{
+    let tds=`<td style="position:sticky;left:0;z-index:1;background:#fff;text-align:left;padding:7px 10px;font-size:12px;font-weight:600;color:rgba(15,23,42,.9);white-space:nowrap;border-bottom:1px solid rgba(15,23,42,.05);box-shadow:1px 0 0 rgba(15,23,42,.06)">${r.runner}</td>`;
+    for(let d=1;d<=days;d++){
+      const v=r.daily?.[d];
+      const isToday=d===today;
+      const future=d>today;
+      let bg='',tx='rgba(15,23,42,.3)',val='';
+      if(v&&v>0){
+        const t=Math.min(v/maxKm,1);
+        bg=`background:rgba(16,185,129,${(0.14+t*0.55).toFixed(2)});`;
+        tx=t>0.55?'#064e3b':'#047857';
+        val=(+v).toFixed(1);
+      } else if(!future){
+        val='·';                       // past rest day
+        tx='rgba(15,23,42,.2)';
+      }
+      const bd=isToday?'border-left:2px solid #3b82f6;border-right:2px solid #3b82f6;':'';
+      tds+=`<td style="text-align:center;padding:6px 0;min-width:34px;font-size:10px;font-weight:600;color:${tx};${bg}${bd}border-bottom:1px solid rgba(15,23,42,.05)" title="Day ${d}${v?': '+val+' KM':''}">${val}</td>`;
+    }
+    return `<tr>${tds}</tr>`;
+  }).join('');
+
+  el.innerHTML=`<table style="border-collapse:collapse;width:100%">
+    <thead><tr>${dowRow}</tr><tr>${numRow}</tr></thead>
+    <tbody>${rows}</tbody></table>`;
 }
 
 // =================================================
