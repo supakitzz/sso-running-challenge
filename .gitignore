@@ -4,6 +4,10 @@
 *.bak_*
 _backups/
 
+# Watcher log — MUST be ignored, otherwise the watcher would
+# see its own log as a change and commit in an endless loop.
+auto-deploy.log
+
 # OS / editor noise
 Thumbs.db
 desktop.ini
