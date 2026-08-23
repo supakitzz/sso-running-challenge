@@ -825,10 +825,10 @@ function renderCurrentMonth(){
     const inactive4=!isP&&today>=4&&[0,1,2,3].every(d=>!(r.daily?.[today-d]>0));
     const inactiveBadge=inactive4?`<span style="background:rgba(239,68,68,.15);border:1px solid rgba(239,68,68,.45);color:#fca5a5;font-size:12px;font-weight:700;padding:3px 10px;border-radius:7px;flex-shrink:0;letter-spacing:.2px">💤 ไม่วิ่ง 4 วัน</span>`:'';
     const dailyBars='';
-    return `<div style="display:flex;align-items:center;gap:14px;padding:14px 0;border-bottom:1px solid rgba(15,23,42,.07)">
+    return `<div style="display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid rgba(15,23,42,.07)">
       <div style="width:44px;height:44px;border-radius:50%;background:${avC[i%avC.length]};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#fff;flex-shrink:0">${dn.slice(0,2).toUpperCase()}</div>
       <div style="flex:1;min-width:0">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
           <div style="font-size:13px;font-weight:600;color:rgba(15,23,42,.9);overflow:hidden;text-overflow:ellipsis">${dn}</div>
           <span class="chip ${cc}" style="flex-shrink:0">${ct}</span>${inactiveBadge}
         </div>
@@ -838,7 +838,7 @@ function renderCurrentMonth(){
           </div>
           <span style="font-size:12px;font-weight:600;color:${pc};white-space:nowrap">${pct.toFixed(1)}%</span>
         </div>
-        <div style="font-size:12px;color:#64748b;margin-top:4px">${r.km.toFixed(1)} / ${r.minKm} KM &middot; ${note}</div>
+        <div style="font-size:12px;color:#64748b;margin-top:3px">${r.km.toFixed(1)} / ${r.minKm} KM &middot; ${note}</div>
       </div>
       ${dailyBars?`<div style="display:flex;align-items:flex-end;gap:1px;height:32px;width:60px;flex-shrink:0">${dailyBars}</div>`:''}
     </div>`;
