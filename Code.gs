@@ -1,33 +1,40 @@
 // ═══════════════════════════════════════════════════════════════
-//  SSO Running Challenge — Google Apps Script API
-//  Paste this code in: Extensions → Apps Script → Code.gs
-//  Then Deploy → New deployment → Web app → Anyone can access
+//  SSO Running Challenge — Google Apps Script JSON API  (v2)
+//  Paste in: Extensions → Apps Script → Code.gs
+//  Deploy → New deployment → Web app → Execute as: Me, Access: Anyone
+//
+//  Returns clean JSON matching the shape index.html expects — so the
+//  dashboard can drop ALL its CSV parsing / name-guessing / sentinel code.
+//
+//  KEY WIN: getDisplayValues() reads cells exactly as shown on screen —
+//  properly formatted (%, time) AND without the gviz-CSV "empty KM cell"
+//  export bug, so no 0.001 sentinel is needed.
 // ═══════════════════════════════════════════════════════════════
 
 const SPREADSHEET_ID = '1q6-j_DQGN1zdtv8WA0OZYvJfkTN3_eUFc8fiTm9mae4';
 
-// Month tab naming convention used in this sheet
 const MONTH_TAB_NAMES = {
-  0:  'Jan',   1:  'Feb',   2:  'Mar',
-  3:  'Apr',   4:  'May',   5:  'Jun',
-  6:  'July',  7:  'Aug',   8:  'Sep',
-  9:  'Oct',  10:  'Nov',  11:  'Dec'
+  0:'Jan', 1:'Feb', 2:'Mar', 3:'Apr', 4:'May', 5:'Jun',
+  6:'July', 7:'Aug', 8:'Sep', 9:'Oct', 10:'Nov', 11:'Dec'
 };
+const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','July','Aug','Sep','Oct','Nov','Dec'];
 
 // ── ENTRY POINT ──────────────────────────────────────────────
 function doGet(e) {
   try {
-    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    const ss  = SpreadsheetApp.openById(SPREADSHEET_ID);
     const now = new Date();
+    const nameMap = readRunnersMap(ss);
     const payload = {
       updated:      now.toISOString(),
+      nameMap:      nameMap,
       runners:      readAllSummary(ss),
-      currentMonth: readCurrentMonth(ss, now),
+      currentMonth: readCurrentMonth(ss, now, nameMap),
       allTabs:      ss.getSheets().map(s => s.getName())
     };
     return respond(payload);
   } catch (err) {
-    return respond({ error: err.toString() });
+    return respond({ error: err.toString(), stack: err.stack });
   }
 }
 
@@ -37,169 +44,173 @@ function respond(data) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+// ── VALUE HELPERS (getValues gives numbers/Dates, not strings) ──
+function str(v){ return (v === null || v === undefined) ? '' : String(v).trim(); }
+function num(v){
+  if (typeof v === 'number') return v;
+  const n = parseFloat(str(v).replace(/,/g,'').replace('%',''));
+  return isNaN(n) ? 0 : n;
+}
+function cleanName(raw){
+  return str(raw).replace(/\s*Strava\s*/gi,'').replace(/@\S+/g,'').trim();
+}
+
+// ── RUNNERS NAME MAP (tab "Runners": A=raw, B=display) ──────────
+function readRunnersMap(ss){
+  const map = {};
+  const sheet = ss.getSheetByName('Runners');
+  if (!sheet) return map;
+  const raw = sheet.getDataRange().getDisplayValues();
+  for (const row of raw){
+    const rawName = str(row[0]), disp = str(row[1]);
+    if (!rawName || !disp || /^raw|^name|^runner/i.test(rawName)) continue;
+    map[rawName.toLowerCase()]            = disp;   // full raw
+    map[cleanName(rawName).toLowerCase()] = disp;   // cleaned
+    map[rawName.split(/[@\s]/)[0].toLowerCase()] = disp; // email prefix
+  }
+  return map;
+}
+
+function resolveName(rawRunner, nameMap){
+  const rl = str(rawRunner).toLowerCase();
+  if (nameMap[rl]) return nameMap[rl];
+  const rp = rl.split(/[@\s]/)[0];
+  if (nameMap[rp]) return nameMap[rp];
+  for (const k in nameMap){ if (k && (k === rp || rl.indexOf(k) === 0)) return nameMap[k]; }
+  return cleanName(rawRunner);
+}
+
 // ── ALL SUMMARY ───────────────────────────────────────────────
-function readAllSummary(ss) {
+//  Column→month map uses the same fixed positions the dashboard proved
+//  reliable (2024-2025) + dynamic detection for 2026+.
+function readAllSummary(ss){
   const sheet = ss.getSheetByName('All Summary');
   if (!sheet) return [];
+  const rows = sheet.getDataRange().getDisplayValues();
 
-  const raw = sheet.getDataRange().getValues();
+  // header row containing "Name"
+  let hIdx = 0;
+  for (let i=0;i<Math.min(6,rows.length);i++){
+    if (rows[i].some(c => str(c) === 'Name')) { hIdx = i; break; }
+  }
+  const hdr = rows[hIdx];
+  const nameCol = hdr.findIndex(c => str(c) === 'Name');
+  if (nameCol < 0) return [];
 
-  // Find header row: contains "Name" and month labels
-  let headerIdx = 0;
-  for (let i = 0; i < Math.min(5, raw.length); i++) {
-    if (String(raw[i][0]).trim() === 'Name' || String(raw[i][1]).trim() === 'Name') {
-      headerIdx = i; break;
-    }
+  // Fixed column map (2024 + 2025)
+  const colMap = {};
+  ['S01','S02','S03','Sep24','Oct24','Nov24','Dec24'].forEach((m,i)=>colMap[i+2]=m);
+  ['Jan25','Feb25','Mar25','Apr25','May25','Jun25','Jul25','Aug25','Sep25','Oct25','Nov25','Dec25']
+    .forEach((m,i)=>colMap[i+10]=m);
+
+  const dataRows = rows.slice(hIdx+1).filter(r => str(r[nameCol]) && str(r[nameCol]) !== 'Name');
+
+  // Total column = last col where some runner has value > 500
+  let totalCol = -1;
+  for (let c=(rows[0]||[]).length-1;c>nameCol;c--){
+    if (dataRows.some(r => num(r[c]) > 500)) { totalCol = c; break; }
   }
 
-  // Map header columns → month label (skip blank/year/Summary cols)
-  const header = raw[headerIdx];
-  const monthColMap = []; // [{col, label}]
-  const SKIP = new Set(['Name','','Summary']);
-  for (let c = 0; c < header.length; c++) {
-    const lbl = String(header[c]).trim();
-    if (!lbl || SKIP.has(lbl) || /^\d{4}$/.test(lbl)) continue;
-    monthColMap.push({ col: c, label: lbl });
+  // Dynamic 2026+ months starting col 23
+  let mo=0, yr=26;
+  for (let c=23;c<(totalCol>0?totalCol:(rows[0]||[]).length);c++){
+    const hasData = dataRows.some(r => num(r[c]) > 0);
+    if (hasData){ colMap[c] = MONTH_NAMES[mo]+yr; mo++; if(mo>=12){mo=0;yr++;} }
   }
 
   const runners = [];
-  for (let i = headerIdx + 1; i < raw.length; i++) {
-    const row = raw[i];
-    const nameRaw = String(row[0]).trim();
-    if (!nameRaw || nameRaw === 'Name') continue;
+  for (let i=hIdx+1;i<rows.length;i++){
+    const row = rows[i];
+    const raw = str(row[nameCol]);
+    if (!raw || raw === 'Name' || /^[\s-]+$/.test(raw)) continue;
 
-    const team = (nameRaw.match(/-(Stream|SSO|CGC)$/i) || [])[1] || 'Other';
-    const name = nameRaw.replace(/-(Stream|SSO|CGC)$/i, '').trim();
+    const tm   = (raw.match(/[-–]\s*(Stream|SSO|CGC)\s*$/i) || [])[1] || 'OTHER';
+    const name = raw.replace(/[-–]\s*(Stream|SSO|CGC)\s*$/i,'')
+                    .replace(/\s*Strava\s*/gi,'').replace(/@\S+/g,'').trim();
+    if (!name) continue;
 
     const monthly = {};
-    for (const { col, label } of monthColMap) {
-      const v = row[col];
-      if (v === '' || v === null || v === undefined) continue;
-      const km = parseFloat(String(v).replace(/,/g, ''));
-      if (!isNaN(km) && km > 0) monthly[label] = km;
-    }
+    for (const c in colMap){ const v = num(row[c]); if (v > 0) monthly[colMap[c]] = v; }
 
-    // Total = last numeric cell in row
-    let total = 0;
-    for (let c = row.length - 1; c >= 0; c--) {
-      const n = parseFloat(String(row[c]).replace(/,/g, ''));
-      if (!isNaN(n) && n > 0) { total = n; break; }
-    }
+    let total = totalCol > 0 ? num(row[totalCol]) : 0;
+    if (total <= 0) total = Object.keys(monthly).reduce((s,k)=>s+monthly[k],0);
 
-    if (total > 0 || Object.keys(monthly).length > 0) {
-      runners.push({ name, fullName: nameRaw, team: team.toUpperCase(), monthly, total });
-    }
+    if (total > 0 || Object.keys(monthly).length > 0)
+      runners.push({ name, fullName: raw, team: tm.toUpperCase(), monthly, total });
   }
-
-  return runners.sort((a, b) => b.total - a.total);
+  return runners.sort((a,b)=>b.total-a.total);
 }
 
 // ── CURRENT MONTH ─────────────────────────────────────────────
-function readCurrentMonth(ss, now) {
+function readCurrentMonth(ss, now, nameMap){
   const m  = now.getMonth();
   const y  = now.getFullYear();
-  const sy = String(y).slice(2); // "26"
-
-  // Try tab name variations
+  const sy = String(y).slice(2);
   const base = MONTH_TAB_NAMES[m];
-  const candidates = [base + y, base + sy, base.slice(0,3) + y, base.slice(0,3) + sy];
+  const candidates = [base+y, base+sy, base.slice(0,3)+y, base.slice(0,3)+sy];
 
   let sheet = null, foundName = null;
-  for (const c of candidates) {
-    sheet = ss.getSheetByName(c);
-    if (sheet) { foundName = c; break; }
-  }
-  if (!sheet) return { error: 'Current month tab not found', tried: candidates };
+  for (const c of candidates){ sheet = ss.getSheetByName(c); if (sheet){ foundName = c; break; } }
+  if (!sheet) return { error:'Current month tab not found', tried:candidates };
 
-  const raw = sheet.getDataRange().getValues();
-  return parseMonthSheet(raw, foundName, now);
+  return parseMonthSheet(sheet.getDataRange().getDisplayValues(), foundName, now, nameMap);
 }
 
-// ── MONTH SHEET PARSER ────────────────────────────────────────
-function parseMonthSheet(raw, tabName, now) {
-  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const result = { tab: tabName, daysInMonth, today: now.getDate(), runners: [] };
+function parseMonthSheet(rows, tabName, now, nameMap){
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth()+1, 0).getDate();
+  const result = { tab:tabName, daysInMonth, today:now.getDate(), runners:[] };
 
-  // Find "No." header row
+  // Find "No." header
   let noRow = -1, noCol = 0;
-  for (let r = 0; r < Math.min(raw.length, 15); r++) {
-    for (let c = 0; c < Math.min(raw[r].length, 4); c++) {
-      if (String(raw[r][c]).trim() === 'No.' || String(raw[r][c]).trim() === 'No') {
-        noRow = r; noCol = c; break;
-      }
+  for (let r=0;r<Math.min(rows.length,15);r++){
+    for (let c=0;c<Math.min(rows[r].length,5);c++){
+      const v = str(rows[r][c]);
+      if (v === 'No.' || v === 'No'){ noRow=r; noCol=c; break; }
     }
-    if (noRow !== -1) break;
+    if (noRow >= 0) break;
   }
 
-  if (noRow === -1) return parseChampionView(raw, result);
-
-  // Skip header + day-label rows until we hit row starting with "1"
-  let dataRow = noRow + 1;
-  while (dataRow < raw.length) {
-    const v = String(raw[dataRow][noCol]).trim();
-    if (/^\d+$/.test(v) && parseInt(v) <= 200) break;
-    dataRow++;
+  let dr;
+  if (noRow < 0){
+    dr = -1;
+    for (let r=0;r<Math.min(rows.length,15);r++){
+      if (str(rows[r][0]) === '1' && num(rows[r][3]) > 0){ dr=r; noCol=0; break; }
+    }
+    if (dr < 0) return result;
+  } else {
+    dr = noRow + 1;
+    while (dr < rows.length){ const v = str(rows[dr][noCol]); if (/^\d+$/.test(v) && +v<=200) break; dr++; }
   }
 
-  // Col offsets relative to noCol
-  // No | Runner | Champion | MinKM | KM | % | Time | day1 day2 ...
-  for (let r = dataRow; r < raw.length; r++) {
-    const row = raw[r];
-    const no = parseInt(String(row[noCol]).trim());
+  // Layout: No | Runner | Champion | MinKM | KM | % | Time | day1 day2 ...
+  for (let r=dr;r<rows.length;r++){
+    const row = rows[r];
+    const no  = parseInt(str(row[noCol]));
     if (isNaN(no) || no <= 0) continue;
 
-    const runner  = cleanName(String(row[noCol + 1] || '').trim());
-    const champ   = String(row[noCol + 2] || '').trim();
-    const minKm   = parseFloat(row[noCol + 3]) || 0;
-    const km      = parseFloat(String(row[noCol + 4] || '').replace(/,/g, '')) || 0;
-    const pctRaw  = parseFloat(String(row[noCol + 5] || '').replace('%', '')) || 0;
-    const pct     = pctRaw || (minKm > 0 ? Math.round(km / minKm * 10000) / 100 : 0);
-    const timeStr = String(row[noCol + 6] || '').trim();
+    const rawRunner = str(row[noCol+1]);
+    const runner    = resolveName(rawRunner, nameMap);   // ← server-side display name
+    const champ     = str(row[noCol+2]);
+    const minKm     = num(row[noCol+3]);
+    const km        = num(row[noCol+4]);
+    const pctRaw    = num(row[noCol+5]);
+    const pct       = pctRaw || (minKm > 0 ? Math.round(km/minKm*10000)/100 : 0);
+    const timeStr   = str(row[noCol+6]);
 
-    // Daily KM (cols after timeStr)
+    // Daily KM — getDisplayValues gives on-screen text, so empty-cell issue is gone.
     const daily = {};
-    for (let c = noCol + 7; c < row.length; c++) {
-      const v = parseFloat(row[c]);
-      if (!isNaN(v) && v > 0) daily[c - (noCol + 6)] = v;
+    for (let c=noCol+7;c<row.length;c++){
+      const v = num(row[c]);
+      if (v > 0) daily[c-(noCol+6)] = v;
     }
 
     result.runners.push({
-      no, runner, rawRunner: String(row[noCol + 1] || ''),
+      no, runner, rawRunner,
       champion: champ, minKm, km,
-      pct: Math.round(pct * 100) / 100,
+      pct: Math.round(pct*100)/100,
       timeStr, daily,
       passed: minKm > 0 && km >= minKm
     });
   }
-
   return result;
-}
-
-function parseChampionView(raw, result) {
-  // Fallback: Champion | MinKM | KM | % | Time
-  for (let r = 0; r < raw.length; r++) {
-    const row = raw[r];
-    const champ = String(row[0] || '').trim();
-    if (!champ || /champion|min|no\.|runner/i.test(champ)) continue;
-    const minKm = parseFloat(row[1]) || 0;
-    const km    = parseFloat(String(row[2] || '').replace(/,/g, '')) || 0;
-    const pct   = parseFloat(String(row[3] || '').replace('%', '')) || (minKm > 0 ? km / minKm * 100 : 0);
-    if (km > 0 && minKm > 0) {
-      result.runners.push({
-        no: r, runner: champ, champion: champ, minKm, km,
-        pct: Math.round(pct * 100) / 100,
-        timeStr: String(row[4] || ''), daily: {}, passed: km >= minKm
-      });
-    }
-  }
-  return result;
-}
-
-// ── HELPERS ───────────────────────────────────────────────────
-function cleanName(raw) {
-  if (!raw) return '';
-  return raw
-    .replace(/\s*Strava\s*/gi, '')
-    .replace(/@[^\s]+/g, '')
-    .trim();
 }

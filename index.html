@@ -76,13 +76,13 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
 .g-23{display:grid;grid-template-columns:1fr 1.5fr;gap:18px;margin-bottom:24px}
 
 /* STAT CARD */
-.stat{background:#ffffff;border-radius:18px;padding:22px;border:1px solid rgba(15,23,42,.07);position:relative;overflow:hidden;transition:transform .25s,box-shadow .25s;box-shadow:0 1px 3px rgba(15,23,42,.04)}
+.stat{background:#ffffff;border-radius:18px;padding:14px 18px;border:1px solid rgba(15,23,42,.07);position:relative;overflow:hidden;transition:transform .25s,box-shadow .25s;box-shadow:0 1px 3px rgba(15,23,42,.04);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .stat:hover{transform:translateY(-3px);box-shadow:0 14px 32px rgba(15,23,42,.1),0 0 0 1px rgba(15,23,42,.06)}
 .stat .bar{position:absolute;top:0;left:0;right:0;height:2px;border-radius:18px 18px 0 0}
-.stat-icon{font-size:22px;margin-bottom:14px;display:block}
-.stat-val{font-size:34px;font-weight:900;letter-spacing:-1.5px;line-height:1;color:#0f172a}
-.stat-label{font-size:12px;color:rgba(15,23,42,.5);margin-top:6px}
-.stat-note{font-size:11px;font-weight:600;margin-top:7px}
+.stat-icon{font-size:20px;margin-bottom:0;display:inline-flex;align-items:center;line-height:1;flex-shrink:0}
+.stat-val{font-size:26px;font-weight:900;letter-spacing:-1px;line-height:1;color:#0f172a;flex-shrink:0}
+.stat-label{font-size:12px;color:rgba(15,23,42,.5);margin-top:0;line-height:1.25;flex:1;min-width:0}
+.stat-note{font-size:11px;font-weight:600;margin-top:3px;width:100%;text-align:right}
 
 /* CARD */
 .card{background:#ffffff;border-radius:18px;padding:22px;border:1px solid rgba(15,23,42,.07);transition:box-shadow .25s,border-color .25s;box-shadow:0 1px 3px rgba(15,23,42,.04)}
@@ -218,9 +218,11 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
   .hero-sub{font-size:12px}
   .hero-meta{gap:8px;margin-top:14px}
   .last-updated{display:none}
-  .stat{padding:16px}
-  .stat-val{font-size:26px}
-  .stat-icon{font-size:19px;margin-bottom:10px}
+  .stat{padding:12px 14px;gap:8px}
+  .stat-val{font-size:22px}
+  .stat-icon{font-size:17px;margin-bottom:0}
+  .stat-label{font-size:11px}
+  .stat-note{width:100%;margin-top:2px;text-align:right}
   .card{padding:16px;border-radius:14px}
   .g4{grid-template-columns:repeat(2,1fr);gap:12px}
   .g2,.g-32,.g-23{gap:14px}
@@ -234,8 +236,8 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
 /* Small phones */
 @media(max-width:380px){
   .g4{grid-template-columns:1fr 1fr;gap:10px}
-  .stat-val{font-size:23px}
-  .stat-label{font-size:11px}
+  .stat-val{font-size:19px}
+  .stat-label{font-size:10px}
   .nav-tab span.label{font-size:8px}
 }
 

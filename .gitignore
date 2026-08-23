@@ -1,0 +1,10 @@
+# Local backups (kept on disk, not in git)
+*.bak
+*.bak[0-9]
+*.bak_*
+_backups/
+
+# OS / editor noise
+Thumbs.db
+desktop.ini
+.DS_Store
