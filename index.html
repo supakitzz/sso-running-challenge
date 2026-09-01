@@ -254,7 +254,8 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
 /* MODAL */
 /* Native <dialog>: the browser handles top-layer stacking, centring, focus
    trapping and Esc. We only style the box and the ::backdrop. */
-.modal-overlay{border:none;padding:0;background:transparent;max-width:min(640px,calc(100vw - 40px));width:100%;max-height:90vh;overflow:visible;color:var(--text)}
+.modal-overlay{position:fixed;inset:0;margin:auto;border:none;padding:0;background:transparent;width:min(640px,calc(100vw - 40px));max-width:none;height:fit-content;max-height:90vh;overflow:visible;color:var(--text)}
+body:has(dialog[open]){overflow:hidden}
 .modal-overlay::backdrop{background:rgba(15,23,42,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .modal-box{background:#ffffff;border:1px solid rgba(15,23,42,.08);border-radius:24px;max-width:640px;width:100%;max-height:90vh;overflow-y:auto;position:relative;animation:fadeIn .2s ease;box-shadow:0 20px 60px rgba(15,23,42,.25)}
 .modal-close{position:absolute;top:16px;right:16px;background:rgba(15,23,42,.06);border:1px solid rgba(15,23,42,.1);color:rgba(15,23,42,.6);width:34px;height:34px;border-radius:50%;cursor:pointer;font-size:20px;display:flex;align-items:center;justify-content:center;transition:all .2s;z-index:10}
@@ -625,6 +626,7 @@ function startCountdown() {
 // ══════════════════════════════════════════════════
 //  VIEW SWITCHER
 // ══════════════════════════════════════════════════
+let _vtBusy=false;
 function showView(id,btn) {
   const swap=()=>{
     document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
@@ -634,9 +636,15 @@ function showView(id,btn) {
     btn.setAttribute('aria-selected','true');
   };
   // View Transitions give a smooth cross-fade with no hand-written animation.
-  // The API also honours prefers-reduced-motion via the CSS rule above.
-  if (document.startViewTransition) document.startViewTransition(swap);
-  else swap();
+  // Guard: starting one while another is in flight (or while the tab is hidden)
+  // throws InvalidStateError, so fall back to an instant swap in those cases.
+  if (document.startViewTransition && !_vtBusy && document.visibilityState==='visible') {
+    _vtBusy=true;
+    let t=null;
+    try { t=document.startViewTransition(swap); }
+    catch(e){ _vtBusy=false; swap(); }
+    if (t) t.finished.catch(()=>{}).finally(()=>{ _vtBusy=false; });
+  } else swap();
   if (id==='performance'&&!charts.perf) buildPerfCharts();
   if (id==='race') renderTeamRace();
 }
@@ -1062,21 +1070,17 @@ function showRunnerProfile(encodedName) {
   // for free — none of which the old <div> overlay had.
   if (typeof dlg.showModal === 'function') { if(!dlg.open) dlg.showModal(); }
   else { dlg.setAttribute('open',''); }          // very old browsers
-  document.body.style.overflow='hidden';
 }
 function closeProfile(){
   const dlg=document.getElementById('profile-modal');
   if (typeof dlg.close === 'function') dlg.close();
   else dlg.removeAttribute('open');
-  document.body.style.overflow='';
 }
 
 // Light-dismiss fallback for browsers without <dialog closedby> (e.g. Safari).
 function initProfileDialog(){
   const dlg=document.getElementById('profile-modal');
   if(!dlg) return;
-  // Always restore scrolling, however the dialog was closed (Esc, backdrop, button)
-  dlg.addEventListener('close',()=>{ document.body.style.overflow=''; });
   if (!('closedBy' in HTMLDialogElement.prototype)) {
     dlg.addEventListener('click',(event)=>{
       if (event.target !== dlg) return;           // clicks inside content bubble from children
