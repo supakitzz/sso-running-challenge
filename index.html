@@ -169,7 +169,7 @@ input[type=search],select{min-height:44px;border:1.5px solid #b9a7a1;border-radi
 .heat{font-size:12px;border-spacing:2px;border-collapse:separate;min-width:1060px}
 .heat thead th{vertical-align:top;line-height:1.25}.heat th{font-weight:500;color:var(--sub);padding:2px;font-size:13px;white-space:nowrap}
 .heat th:first-child{position:sticky;left:0;background:var(--paper);text-align:left;padding-right:10px;z-index:1}
-.heat td{height:28px;text-align:center;border-radius:4px;background:#f7f1ef;font-variant-numeric:tabular-nums;padding:0}
+.heat td{height:28px;text-align:center;border-radius:4px;background:#f1f6f3;font-variant-numeric:tabular-nums;padding:0}
 .heat .name{font:600 14px var(--body);color:var(--ink)}
 .heat td[data-tip]:hover{outline:2px solid var(--ink)}
 .log{font-size:13px;min-width:900px}.log td,.log th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:center;font-weight:500}
@@ -602,8 +602,8 @@ function renderMoves(){
 function renderHeat(){
   const max=Math.max(...runners.flatMap(r=>Object.values(r.monthly)));
   // one hue, light to dark
-  const mix=t=>{const a=[250,216,207],b=[120,30,16];return a.map((v,i)=>Math.round(v+(b[i]-v)*t))};
-  $('heat').innerHTML=`<thead><tr><th>Runner</th>${months.map(k=>`<th scope="col">${tick(k)}${parse(k)[0]?'<br>'+String(parse(k)[0]).slice(2):''}</th>`).join('')}</tr></thead><tbody>${runners.filter(inTeam).map(r=>`<tr><th scope="row"><button class="name" type="button" data-name="${esc(r.name)}">${esc(r.name)}</button></th>${months.map(k=>{const v=r.monthly[k];if(!v)return'<td></td>';const t=Math.sqrt(v/max);return`<td style="background:rgb(${mix(t)});color:${t>.6?'#fff':'var(--ink)'}" data-tip="${esc(`${r.name}, ${label(k)}\n${n0(v)} km`)}">${n0(v)}</td>`}).join('')}</tr>`).join('')}</tbody>`;
+  const mix=t=>{const s=[[208,242,220],[84,184,128],[6,74,45]],k=t<.5?0:1,f=t*2-k;return s[k].map((v,i)=>Math.round(v+(s[k+1][i]-v)*f))};
+  $('heat').innerHTML=`<thead><tr><th>Runner</th>${months.map(k=>`<th scope="col">${tick(k)}${parse(k)[0]?'<br>'+String(parse(k)[0]).slice(2):''}</th>`).join('')}</tr></thead><tbody>${runners.filter(inTeam).map(r=>`<tr><th scope="row"><button class="name" type="button" data-name="${esc(r.name)}">${esc(r.name)}</button></th>${months.map(k=>{const v=r.monthly[k];if(!v)return'<td></td>';const t=Math.sqrt(v/max);return`<td style="background:rgb(${mix(t)});color:${t>.67?'#fff':'var(--ink)'}" data-tip="${esc(`${r.name}, ${label(k)}\n${n0(v)} km`)}">${n0(v)}</td>`}).join('')}</tr>`).join('')}</tbody>`;
 }
 
 // ── Profile ──────────────────────────────────────────────────────────────
