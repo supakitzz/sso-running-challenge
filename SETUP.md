@@ -98,7 +98,7 @@ To force a manual refresh: click the **↻ Refresh** button in the top-right cor
 
 | Issue | Fix |
 |-------|-----|
-| "Failed to load data" | Re-deploy the Apps Script (same steps, choose **Manage deployments → edit**) |
+| "Failed to load data" | Re-deploy the Apps Script (**Deploy → Manage deployments → edit → New version**; a new deployment gets a new URL) |
 | Shows wrong month tab | Check tab is named e.g. `July2026` or `Jul26` in the sheet |
 | CORS error in console | Make sure Apps Script is deployed as "Anyone" (not "Anyone with Google account") |
 | No data in leaderboard | Check "All Summary" tab exists and header row has "Name" in column A |

@@ -301,7 +301,7 @@ footer.band{padding-block:24px;font-size:15px}
 <script>
 {
 // ── Config: only edit these if the sheet changes ─────────────────────────
-const API_URL='https://script.google.com/macros/s/AKfycbzp0ayK3ojeL1gFXOi26OnrFApxXEM4uaGF412bneigGqog3h5EYwSbAAcwP_TJJLIJ/exec';
+const API_URL='https://script.google.com/macros/s/AKfycbxtRQGikYxLlPe55hEkjB6ul6KcqY7hQ4IpeqiPjdooPCblyqCMPReG5X8y6tOhWgvC/exec';
 const REFRESH=300;                 // seconds between automatic refreshes
 const ON_TRACK=.85;                // on track = at least 85% of the even pace
 const TEAMS={STREAM:['Stream','--stream'],SSO:['SSO','--sso'],CGC:['CGC','--cgc']};
@@ -332,6 +332,8 @@ const ease=p=>1-(1-p)**3;
 
 // ── State ────────────────────────────────────────────────────────────────
 let runners=[],months=[],month=null,team='all',query='',sort={key:'total',dir:-1},left=REFRESH,first=true,had=false;
+// The running month is incomplete, so comparisons and averages leave it out.
+const finished=()=>months.filter(k=>!month||order(k)!==order(month.tab));
 const inTeam=r=>team==='all'||r.team===team;
 
 // Keep only the fields the page shows. The API also returns private fields; they are never stored or drawn.
@@ -589,13 +591,13 @@ function columns(svg,data,opt={}){                    // data: [{tick,parts:[[va
 function renderCharts(){
   const st=Math.ceil(months.length/($('stack').clientWidth/56));
   columns($('stack'),months.map((k,i)=>{const p=Object.keys(TEAMS).map(t=>[sum(runners.filter(r=>r.team===t).map(r=>r.monthly[k]||0)),col(t),t]);return{tick:axis(i,st),parts:p,tip:`${label(k)}: ${n0(sum(p.map(q=>q[0])))} km\n`+p.map(q=>`${n0(q[0])} km  ${teamName(q[2])}`).join('\n')}}),{step:st});
-  const bins=[['Under 60',0,60],['60–79',60,80],['80–99',80,100],['100–119',100,120],['120+',120,1e9]],vals=runners.flatMap(r=>Object.values(r.monthly)).filter(v=>v>0);
+  const bins=[['Under 60',0,60],['60–79',60,80],['80–99',80,100],['100–119',100,120],['120+',120,1e9]],vals=runners.flatMap(r=>finished().map(k=>r.monthly[k])).filter(v=>v>0);
   columns($('hist'),bins.map(([t,a,b])=>{const c=vals.filter(v=>v>=a&&v<b).length;return{tick:t,parts:[[c,'var(--tartan)']],tip:`${t} km\n${c} runner-months`}}),{caps:true});
   $('hist').setAttribute('aria-label',bins.map(([t,a,b])=>`${t} km: ${vals.filter(v=>v>=a&&v<b).length}`).join(', '));
   duel(false);
 }
 function renderMoves(){
-  const[p,c]=months.slice(-2);if(!c)return;$('mvh').textContent=`${label(c)} against ${label(p)}`;
+  const[p,c]=finished().slice(-2);if(!c)return;$('mvh').textContent=`${label(c)} against ${label(p)}`;
   const l=runners.map(r=>[r,r.monthly[p]||0,r.monthly[c]||0]).filter(x=>x[1]||x[2]).sort((a,b)=>b[2]-a[2]||b[1]-a[1]);
   $('moves').innerHTML=l.map(([r,a,b])=>{const d=a?Math.round((b-a)/a*100):null;return`<div><button class="name" style="font-size:17px" type="button" data-name="${esc(r.name)}">${esc(r.name)}</button><span class="sub">${n0(a)} to <b style="color:var(--ink)">${n0(b)}</b> km</span><span style="--c:var(${d===null||d===0?'--sub':d>0?'--good':'--bad'})">${d===null?'New':d>0?'▲ '+d+'%':d<0?'▼ '+-d+'%':'Same'}</span></div>`}).join('');
 }
@@ -609,9 +611,9 @@ function renderHeat(){
 // ── Profile ──────────────────────────────────────────────────────────────
 function profile(name){
   const r=runners.find(x=>x.name===name);if(!r)return;
-  const ks=months.filter(k=>r.monthly[k]>0),best=ks.reduce((a,k)=>r.monthly[k]>(r.monthly[a]||0)?k:a,ks[0]),i=runners.indexOf(r),d=$('profile');
+  const ks=months.filter(k=>r.monthly[k]>0),best=ks.reduce((a,k)=>r.monthly[k]>(r.monthly[a]||0)?k:a,ks[0]),i=runners.indexOf(r),d=$('profile'),full=finished().filter(k=>r.monthly[k]>0);
   d.innerHTML=`<div class="dh"><svg viewBox="-22 -48 44 52" width="54" height="64" class="run" aria-hidden="true">${figure(col(r.team))}</svg><div><h2 id="pname">${esc(r.name)}</h2>${teamName(r.team)}, place ${i+1} of ${runners.length}</div><button class="x" type="button" data-close aria-label="Close">✕</button></div>
-  <div class="db"><div class="figs"><div><div class="num">${n0(r.total)}</div><div class="sub">km in total</div></div><div><div class="num">${best?n0(r.monthly[best]):0}</div><div class="sub">best month, ${best?label(best):''}</div></div><div><div class="num">${n0(sum(ks.map(k=>r.monthly[k]))/(ks.length||1))}</div><div class="sub">average km a month</div></div><div><div class="num">${ks.length}</div><div class="sub">months active</div></div></div>
+  <div class="db"><div class="figs"><div><div class="num">${n0(r.total)}</div><div class="sub">km in total</div></div><div><div class="num">${best?n0(r.monthly[best]):0}</div><div class="sub">best month, ${best?label(best):''}</div></div><div><div class="num">${n0(sum(full.map(k=>r.monthly[k]))/(full.length||1))}</div><div class="sub">average km a month</div></div><div><div class="num">${ks.length}</div><div class="sub">months active</div></div></div>
   <h3>Kilometres each month</h3><svg class="plot" id="pchart" height="220" role="img" aria-label="${esc(ks.map(k=>label(k)+' '+n0(r.monthly[k])).join(', '))}"></svg>
   <div class="row" style="justify-content:space-between;margin-top:16px"><button class="btn" type="button" data-go="${i-1}" ${i?'':'disabled'}>Previous</button><button class="btn" type="button" data-vs="${esc(r.name)}">Compare</button><button class="btn" type="button" data-go="${i+1}" ${i<runners.length-1?'':'disabled'}>Next</button></div></div>`;
   if(!d.open)d.showModal();

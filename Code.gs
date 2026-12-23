@@ -27,8 +27,7 @@ function doGet(e) {
     const nameMap = readRunnersMap(ss);
     const payload = {
       updated:      now.toISOString(),
-      nameMap:      nameMap,
-      runners:      readAllSummary(ss),
+      runners:      readAllSummary(ss, nameMap),
       currentMonth: readCurrentMonth(ss, now, nameMap),
       allTabs:      ss.getSheets().map(s => s.getName())
     };
@@ -83,7 +82,9 @@ function resolveName(rawRunner, nameMap){
 // ── ALL SUMMARY ───────────────────────────────────────────────
 //  Column→month map uses the same fixed positions the dashboard proved
 //  reliable (2024-2025) + dynamic detection for 2026+.
-function readAllSummary(ss){
+//  Months that All Summary does not have yet come from the monthly tabs
+//  (Oct2026, Nov2026, ...), so a new month appears without editing All Summary.
+function readAllSummary(ss, nameMap){
   const sheet = ss.getSheetByName('All Summary');
   if (!sheet) return [];
   const rows = sheet.getDataRange().getDisplayValues();
@@ -118,6 +119,9 @@ function readAllSummary(ss){
     if (hasData){ colMap[c] = MONTH_NAMES[mo]+yr; mo++; if(mo>=12){mo=0;yr++;} }
   }
 
+  const extra = readMonthTabs(ss, colMap, nameMap);   // {monthKey: {name: {name, km}}}
+  const known = {};
+
   const runners = [];
   for (let i=hIdx+1;i<rows.length;i++){
     const row = rows[i];
@@ -133,12 +137,86 @@ function readAllSummary(ss){
     for (const c in colMap){ const v = num(row[c]); if (v > 0) monthly[colMap[c]] = v; }
 
     let total = totalCol > 0 ? num(row[totalCol]) : 0;
-    if (total <= 0) total = Object.keys(monthly).reduce((s,k)=>s+monthly[k],0);
+    // Use the months when the Summary formula is empty or misses a column.
+    // Whole-km rounding explains a gap of at most 0.5 km per month.
+    const keys = Object.keys(monthly);
+    const monthSum = keys.reduce((s,k)=>s+monthly[k],0);
+    if (total <= 0 || monthSum - total > keys.length*0.5 + 0.5) total = monthSum;
+
+    // Add each monthly tab, unless All Summary already has that month for this runner
+    const id = name.toLowerCase();
+    if (!known[id]){
+      known[id] = true;
+      for (const k in extra){
+        const x = extra[k][id];
+        if (x && !monthly[k]){ monthly[k] = x.km; total += x.km; }
+      }
+    }
+    total = Math.round(total*100)/100;
 
     if (total > 0 || Object.keys(monthly).length > 0)
       runners.push({ name, fullName: raw, team: tm.toUpperCase(), monthly, total });
   }
+
+  // Runners who are in a monthly tab but not in All Summary yet
+  const added = {};
+  for (const k in extra) for (const id in extra[k]){
+    if (known[id]) continue;
+    const x = extra[k][id];
+    const r = added[id] || (added[id] = { name:x.name, fullName:x.name, team:'OTHER', monthly:{}, total:0 });
+    r.monthly[k] = x.km;
+    r.total = Math.round((r.total + x.km)*100)/100;
+  }
+  for (const id in added) runners.push(added[id]);
+
   return runners.sort((a,b)=>b.total-a.total);
+}
+
+// ── MONTHLY TABS → MONTHS MISSING FROM ALL SUMMARY ────────────
+//  Reads the latest All Summary month and every later tab. The latest month is
+//  included because its column may be only partly filled in. Older months are
+//  history and always come from All Summary.
+function readMonthTabs(ss, colMap, nameMap){
+  let last = 0;
+  for (const c in colMap) last = Math.max(last, monthOrder(colMap[c]));
+
+  const out = {};
+  for (const sheet of ss.getSheets()){
+    const tab = sheet.getName().trim(), order = monthOrder(tab);
+    if (!order || order < last) continue;
+    const key = MONTH_NAMES[order%100 - 1] + String(Math.floor(order/100)).slice(2);
+    const kms = readMonthTotals(sheet.getDataRange().getDisplayValues(), nameMap);
+    if (Object.keys(kms).length) out[key] = kms;      // a tab with no km yet is not a month
+  }
+  return out;
+}
+
+// 'Oct2026', 'Oct26' → 202610; 'July26' → 202607; anything else → 0
+function monthOrder(name){
+  const m = /^([A-Za-z]{3,9})\s*(\d{4}|\d{2})$/.exec(name);
+  if (!m) return 0;
+  const i = MONTH_NAMES.findIndex(n => n.slice(0,3).toLowerCase() === m[1].slice(0,3).toLowerCase());
+  return i < 0 ? 0 : (m[2].length === 2 ? 2000 + +m[2] : +m[2])*100 + i + 1;
+}
+
+// Runner → km for one tab. Rows without a "No." count too: they are runners who
+// missed the target, and All Summary includes them. Time rows have no runner name.
+function readMonthTotals(rows, nameMap){
+  const out = {};
+  let hr = -1, nc = -1;
+  for (let r=0;r<Math.min(rows.length,15) && hr<0;r++){
+    nc = rows[r].slice(0,6).findIndex(c => str(c) === 'Runner');
+    if (nc >= 0) hr = r;
+  }
+  if (hr < 0) return out;
+  for (let r=hr+1;r<rows.length;r++){
+    const raw = str(rows[r][nc]), km = num(rows[r][nc+3]);   // Runner | Champions | Min | KM
+    if (!raw || km <= 0) continue;
+    const name = resolveName(raw, nameMap), id = name.toLowerCase();
+    if (!id) continue;
+    out[id] = { name, km: Math.round(((out[id] ? out[id].km : 0) + km)*100)/100 };
+  }
+  return out;
 }
 
 // ── CURRENT MONTH ─────────────────────────────────────────────
@@ -205,7 +283,7 @@ function parseMonthSheet(rows, tabName, now, nameMap){
     }
 
     result.runners.push({
-      no, runner, rawRunner,
+      no, runner,
       champion: champ, minKm, km,
       pct: Math.round(pct*100)/100,
       timeStr, daily,
