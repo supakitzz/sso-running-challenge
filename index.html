@@ -2,1286 +2,693 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="color-scheme" content="light">
-<!-- v1783319266 -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SSO Running Challenge</title>
-
-<!-- Fonts: preconnect + <link> beats @import (browser can start the font
-     download immediately instead of waiting for the CSS to parse). -->
+<meta name="claude:search" content="A running-club dashboard drawn as an athletics track. Runners move round the track toward their monthly target, with a day-by-day replay, an animated bar chart race of distance by month, a sortable leaderboard, head-to-head comparison and a monthly heatmap. Tartan red, grass green and white.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Noto+Sans+Thai:wght@300;400;500;600;700;800;900&display=swap">
-
-<!-- Chart.js deferred so it no longer blocks parsing/first paint.
-     html2canvas is NOT loaded here — it is fetched on demand by
-     exportLeaderboard() only when the user actually clicks Share. -->
-<link rel="preconnect" href="https://cdnjs.cloudflare.com">
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Kanit:wght@500;600;700&display=swap">
 <style>
 :root{
-  --navy:#050c1a;--blue:#3b82f6;--blue2:#60a5fa;--gold:#f59e0b;--gold2:#fbbf24;
-  --green:#10b981;--teal:#06b6d4;--red:#ef4444;--purple:#8b5cf6;
-  --bg:#f4f6fb;--card:#ffffff;--border:rgba(15,23,42,.08);
-  --text:#0f172a;--sub:rgba(15,23,42,.6);--muted:rgba(15,23,42,.4);
-  --stream:#3b82f6;--sso:#8b5cf6;--cgc:#10b981;
+  color-scheme:light;
+  --tartan:#b93a26;--tartan-deep:#982c1b;--grass:#14573c;--grass-lit:#1b6748;
+  --ink:#241512;--sub:#6b5a55;--line:#eadfdb;--tint:#fbf3f0;--paper:#fff;
+  --stream:#257de0;--sso:#f2a600;--cgc:#00b894;--other:#8d817d;
+  --good:#0b6b2b;--warn:#8a5a00;--bad:#b3261e;
+  --head:'Kanit','IBM Plex Sans Thai',system-ui,sans-serif;
+  --body:'IBM Plex Sans Thai',system-ui,sans-serif;
 }
-*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Inter','Noto Sans Thai',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
-body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellipse 80% 50% at 50% -20%,rgba(59,130,246,.08),transparent),radial-gradient(ellipse 60% 40% at 85% 85%,rgba(139,92,246,.06),transparent),radial-gradient(ellipse 50% 40% at 100% 100%,rgba(245,158,11,.05),transparent);pointer-events:none;z-index:0}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:68px}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 var(--body);overflow-x:clip}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:var(--head);font-weight:600;line-height:1.1;text-wrap:balance}
+h1{font-size:clamp(32px,4.4vw,52px)}
+h2{font-size:clamp(28px,3.2vw,38px)}
+h3{font-size:20px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--stream);outline-offset:2px}
+.band{padding:clamp(36px,5vw,68px) max(16px,calc((100vw - 1240px)/2),4vw)}
+.lede{color:var(--sub);max-width:64ch;margin-top:8px}
+.num{font-family:var(--head);font-weight:600;line-height:1}
+.btn{min-height:44px;padding:0 18px;border:0;border-radius:22px;background:var(--ink);color:#fff;font-weight:600;transition:background-color .2s,scale .15s}
+.btn:hover{background:#43302b}.btn:active{scale:.96}
+.btn.light{background:#fff;color:var(--ink)}.btn.light:hover{background:#ffe9e3}
+.btn:disabled{opacity:.55;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.split{display:flex;flex-wrap:wrap;gap:16px;align-items:end;justify-content:space-between;margin-bottom:24px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c,var(--other));flex:none}
 
-/* TOPBAR */
-.topbar{position:fixed;left:0;top:0;width:220px;height:100vh;z-index:100;background:rgba(255,255,255,.85);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);border-right:1px solid rgba(15,23,42,.07);display:flex;flex-direction:column;align-items:stretch;gap:0;overflow:hidden}
-.brand{display:flex;align-items:center;gap:10px;padding:20px 16px 18px;border-bottom:1px solid rgba(15,23,42,.06)}
-.brand-icon{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#f59e0b,#ef4444);display:flex;align-items:center;justify-content:center;font-size:17px;box-shadow:0 0 20px rgba(245,158,11,.45);flex-shrink:0}
-.brand-name{font-size:14px;font-weight:800;color:#0f172a;letter-spacing:-.3px;line-height:1.2}.brand-name span{background:linear-gradient(90deg,#fbbf24,#f97316);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
-.nav-tabs{display:flex;flex-direction:column;gap:2px;padding:12px 10px;flex:1;background:none;border:none;border-radius:0;margin:0}
-.nav-tab{padding:10px 14px;font-size:13px;font-weight:500;color:rgba(15,23,42,.5);border-radius:10px;cursor:pointer;transition:all .2s;border:none;background:none;display:flex;align-items:center;gap:10px;width:100%;text-align:left}
-.nav-tab:hover{color:rgba(15,23,42,.9);background:rgba(15,23,42,.05)}
-.nav-tab.active{color:#fff;background:linear-gradient(135deg,#3b82f6,#7c3aed);box-shadow:0 4px 14px rgba(59,130,246,.35);border:1px solid transparent}
-.topbar-right{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:14px 14px calc(14px + env(safe-area-inset-bottom));border-top:1px solid rgba(15,23,42,.06);margin-left:0}
-.sync-info{display:flex;align-items:center;gap:6px;font-size:11px;color:rgba(15,23,42,.4)}
-.sync-dot{width:6px;height:6px;border-radius:50%;background:var(--muted)}
-.sync-blink{animation:blink 1.4s infinite}
-@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
-.sync-btn{background:rgba(59,130,246,.1);border:1px solid rgba(59,130,246,.3);color:#1d4ed8;font-size:12px;font-weight:600;padding:6px 14px;border-radius:9px;cursor:pointer;transition:all .2s}
-.sync-btn:hover{background:rgba(59,130,246,.18);box-shadow:0 0 14px rgba(59,130,246,.15)}
-.sync-btn:disabled{opacity:.4;cursor:default}
-.countdown{font-size:11px;color:rgba(15,23,42,.4);display:flex;align-items:center;gap:6px}
-.countdown-bar{flex:1;height:3px;background:rgba(15,23,42,.08);border-radius:2px;overflow:hidden}
-.countdown-fill{height:100%;background:linear-gradient(90deg,var(--gold),var(--gold2));transition:width .5s linear;border-radius:2px}
+/* top bar */
+.bar{position:sticky;top:0;z-index:20;background:var(--tartan-deep);color:#fff;display:flex;gap:18px;align-items:center;padding:8px max(16px,calc((100vw - 1240px)/2),4vw)}
+.bar b{font:600 18px/1.1 var(--head);white-space:nowrap}
+.links{display:flex;gap:4px;overflow-x:auto;flex:1;scrollbar-width:none}
+.links a{flex:none;color:#fff;text-decoration:none;padding:9px 12px;border-radius:20px;font-weight:500;transition:background-color .2s}
+.links a:hover{background:rgb(255 255 255/.14)}
+.links a[aria-current]{background:#fff;color:var(--ink)}
+.sync{display:flex;align-items:center;gap:10px;font-size:14px;white-space:nowrap}
+.sync button{min-height:44px;min-width:44px;border:0;border-radius:22px;background:rgb(255 255 255/.16);color:#fff;padding:0 14px;font-weight:600}
+.sync button:hover{background:rgb(255 255 255/.28)}
 
-/* SHARE NOTICE */
-.share-notice{background:rgba(245,158,11,.07);border-bottom:1px solid rgba(245,158,11,.18);padding:14px 40px;display:none;align-items:center;gap:14px;flex-wrap:wrap}
-.share-notice.show{display:flex}
-.share-notice-icon{font-size:20px}
-.share-notice-body{flex:1}
-.share-notice-title{font-size:13px;font-weight:700;color:#b45309;margin-bottom:3px}
-.share-notice-sub{font-size:12px;color:rgba(15,23,42,.55)}
-.share-link{background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.35);color:#b45309;font-size:12px;font-weight:600;padding:6px 14px;border-radius:9px;cursor:pointer;text-decoration:none;white-space:nowrap;transition:all .2s}
-.share-link:hover{background:rgba(245,158,11,.22)}
+/* hero */
+.hero{background:var(--tartan);color:#fff;padding-top:clamp(24px,3vw,40px);padding-bottom:clamp(24px,3vw,40px)}
+.hero p{color:#fff;margin-top:8px;font-size:17px;max-width:62ch}
+#track{display:block;width:100%;margin-top:18px;overflow:visible}
+#track .who{cursor:pointer}
+#track .who:focus-visible{outline:none}
+#track .who:focus-visible .pill{stroke:var(--ink);stroke-width:3}
+.ctl{margin-top:16px;flex-wrap:nowrap}
+.ctl output{font-family:var(--head);font-weight:600;min-width:62px}
+input[type=range]{flex:1;height:44px;margin:0;background:none;appearance:none;-webkit-appearance:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(#fff,#fff) 0/var(--p,100%) 100% no-repeat,rgb(255 255 255/.35)}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:rgb(255 255 255/.35)}
+input[type=range]::-moz-range-progress{height:6px;border-radius:3px;background:#fff}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;background:#fff;border:6px solid var(--ink)}
+input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:#fff;border:6px solid var(--ink)}
+.ctl :focus-visible,.bar :focus-visible,.race :focus-visible{outline-color:#fff}
 
-/* HERO */
-.hero{background:linear-gradient(135deg,#060b18 0%,#0c1628 55%,#08122a 100%);padding:36px 32px 30px;position:relative;overflow:hidden;border-bottom:1px solid rgba(255,255,255,.04)}
-.hero::before{content:'';position:absolute;top:-100px;right:-60px;width:380px;height:380px;border-radius:50%;background:radial-gradient(circle,rgba(59,130,246,.2) 0%,transparent 65%);pointer-events:none}
-.hero::after{content:'';position:absolute;bottom:-80px;left:25%;width:280px;height:280px;border-radius:50%;background:radial-gradient(circle,rgba(139,92,246,.14) 0%,transparent 65%);pointer-events:none}
-.hero h1{font-size:30px;font-weight:900;color:#fff;letter-spacing:-1.5px;line-height:1.1;position:relative}
-.hero h1 span{background:linear-gradient(90deg,#fde68a,#f59e0b,#f97316);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
-.hero-sub{color:rgba(255,255,255,.38);font-size:13px;margin-top:7px;position:relative}
-.hero-meta{display:flex;gap:12px;margin-top:18px;flex-wrap:wrap;align-items:center;position:relative}
-.hero-pill{font-size:11px;font-weight:600;padding:4px 12px;border-radius:20px;border:1px solid rgba(255,255,255,.09);color:rgba(255,255,255,.55);background:rgba(255,255,255,.04);backdrop-filter:blur(8px)}
-.hero-pill.gold{border-color:rgba(245,158,11,.3);color:var(--gold2);background:rgba(245,158,11,.08)}
-.last-updated{font-size:11px;color:rgba(255,255,255,.28);margin-left:auto}
-
-/* MAIN */
-.content-area{margin-left:220px;min-height:100vh;display:flex;flex-direction:column}
-.main{max-width:1100px;margin:0 auto;padding:28px 32px 56px;position:relative;width:100%}
-.view{display:none}.view.active{display:block;animation:fadeIn .3s ease}
-@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
-.sec{font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:rgba(15,23,42,.4);margin-bottom:16px;display:flex;align-items:center;gap:10px}
-.sec::after{content:'';flex:1;height:1px;background:rgba(15,23,42,.08)}
-.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:24px}
-.g2{display:grid;grid-template-columns:repeat(2,1fr);gap:18px;margin-bottom:24px}
-.g-32{display:grid;grid-template-columns:1.8fr 1fr;gap:18px;margin-bottom:24px}
-.g-23{display:grid;grid-template-columns:1fr 1.5fr;gap:18px;margin-bottom:24px}
-
-/* STAT CARD */
-.stat{background:#ffffff;border-radius:18px;padding:14px 18px;border:1px solid rgba(15,23,42,.07);position:relative;overflow:hidden;transition:transform .25s,box-shadow .25s;box-shadow:0 1px 3px rgba(15,23,42,.04);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.stat:hover{transform:translateY(-3px);box-shadow:0 14px 32px rgba(15,23,42,.1),0 0 0 1px rgba(15,23,42,.06)}
-.stat .bar{position:absolute;top:0;left:0;right:0;height:2px;border-radius:18px 18px 0 0}
-.stat-icon{font-size:20px;margin-bottom:0;display:inline-flex;align-items:center;line-height:1;flex-shrink:0}
-.stat-val{font-size:26px;font-weight:900;letter-spacing:-1px;line-height:1;color:#0f172a;flex-shrink:0}
-.stat-label{font-size:12px;color:rgba(15,23,42,.5);margin-top:0;line-height:1.25;flex:1;min-width:0}
-.stat-note{font-size:11px;font-weight:600;margin-top:3px;width:100%;text-align:right}
-
-/* CARD */
-.card{background:#ffffff;border-radius:18px;padding:22px;border:1px solid rgba(15,23,42,.07);transition:box-shadow .25s,border-color .25s;box-shadow:0 1px 3px rgba(15,23,42,.04)}
-.card:hover{box-shadow:0 8px 24px rgba(15,23,42,.08);border-color:rgba(15,23,42,.1)}
-.card-head{font-size:14px;font-weight:700;color:rgba(15,23,42,.92);margin-bottom:18px;display:flex;align-items:center;justify-content:space-between}
-.tag{font-size:10px;font-weight:700;padding:3px 9px;border-radius:20px;text-transform:uppercase;letter-spacing:.5px}
-.tag-blue{background:rgba(59,130,246,.12);color:#1d4ed8;border:1px solid rgba(59,130,246,.25)}
-.tag-gold{background:rgba(245,158,11,.12);color:#b45309;border:1px solid rgba(245,158,11,.28)}
-.tag-live{background:rgba(16,185,129,.12);color:#059669;display:flex;align-items:center;gap:5px;border:1px solid rgba(16,185,129,.25)}
-.tag-dot{width:5px;height:5px;border-radius:50%;background:var(--green);animation:blink 1.4s infinite}
-
-/* LEADERBOARD */
-.lb-table{width:100%;border-collapse:collapse}
-.lb-table th{font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:rgba(15,23,42,.4);padding:0 10px 12px;text-align:left;cursor:pointer;user-select:none}
-.lb-table th:hover,.lb-table th.sorted{color:var(--blue2)}
-.lb-table th.r,.lb-table td.r{text-align:right}
-.lb-table td{padding:10px;font-size:13px;border-top:1px solid rgba(15,23,42,.06);vertical-align:middle;color:rgba(15,23,42,.85)}
-.lb-table tr:hover td{background:rgba(15,23,42,.025)}
-.lb-table tr.top3 td{background:rgba(245,158,11,.04)}
-.rb{width:26px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-size:14px}
-.r1{background:rgba(251,191,36,.2);color:#b45309}.r2{background:rgba(148,163,184,.18);color:#475569}.r3{background:rgba(251,146,60,.2);color:#c2410c}.rn{background:rgba(15,23,42,.05);font-size:11px;font-weight:700;color:rgba(15,23,42,.4)}
-.rc{display:flex;align-items:center;gap:9px}
-.av{width:32px;height:32px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:#fff;flex-shrink:0}
-.rname{font-weight:600;font-size:13px;color:#0f172a}.rteam{font-size:10px;font-weight:600;margin-top:1px}
-.ts{color:#60a5fa}.tt{color:#a78bfa}.tc{color:#34d399}
-.barcell{display:flex;align-items:center;gap:7px}
-.barbg{flex:1;height:5px;background:rgba(15,23,42,.08);border-radius:3px;min-width:50px}
-.barfill{height:100%;border-radius:3px}
-.kmv{font-weight:700;font-size:13px;min-width:50px;text-align:right;color:#0f172a}
-
-/* SEARCH + FILTER */
-.search-wrap{position:relative;margin-bottom:14px}
-.search-input{width:100%;padding:9px 14px 9px 36px;background:rgba(15,23,42,.03);border:1px solid rgba(15,23,42,.1);border-radius:10px;font-size:13px;font-family:inherit;outline:none;transition:all .2s;color:#0f172a}
-.search-input::placeholder{color:rgba(15,23,42,.32)}
-.search-input:focus{border-color:rgba(59,130,246,.45);box-shadow:0 0 0 3px rgba(59,130,246,.1);background:#ffffff}
-.si{position:absolute;left:11px;top:50%;transform:translateY(-50%);font-size:13px;color:rgba(15,23,42,.32)}
-.filter-row{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
-.fp{padding:5px 13px;border-radius:20px;font-size:11px;font-weight:600;cursor:pointer;transition:all .15s;border:1px solid rgba(15,23,42,.08);background:rgba(15,23,42,.03);color:rgba(15,23,42,.5)}
-.fp:hover{border-color:rgba(59,130,246,.4);color:#1d4ed8}
-.fp.on{background:rgba(59,130,246,.14);border-color:rgba(59,130,246,.45);color:#1d4ed8}
-.fp.s.on{background:rgba(59,130,246,.14);border-color:#3b82f6;color:#1d4ed8}
-.fp.t.on{background:rgba(139,92,246,.14);border-color:#8b5cf6;color:#7c3aed}
-.fp.c.on{background:rgba(16,185,129,.14);border-color:#10b981;color:#059669}
-
-/* PROGRESS BLOCKS */
-.rb-block{padding:14px;border-radius:13px;border:1px solid rgba(15,23,42,.07);background:rgba(15,23,42,.015);margin-bottom:10px;transition:all .2s}
-.rb-block:hover{box-shadow:0 6px 18px rgba(15,23,42,.08);border-color:rgba(15,23,42,.12);background:rgba(15,23,42,.03)}
-.rb-block:last-child{margin-bottom:0}
-.rb-top{display:flex;align-items:center;gap:11px;margin-bottom:9px}
-.rb-av{width:42px;height:42px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:900;color:#fff;flex-shrink:0}
-.rb-meta{flex:1}
-.rb-name{font-size:13px;font-weight:700;display:flex;align-items:center;gap:7px;margin-bottom:2px;flex-wrap:wrap;color:#0f172a}
-.rb-detail{font-size:11px;color:rgba(15,23,42,.5)}
-.rb-pct{font-size:20px;font-weight:900;letter-spacing:-1px}
-.rb-pbar{height:8px;background:rgba(15,23,42,.08);border-radius:5px;overflow:hidden}
-.rb-fill{height:100%;border-radius:5px;transition:width 1.2s cubic-bezier(.4,0,.2,1)}
-.rb-stats{display:flex;justify-content:space-between;margin-top:5px;font-size:11px;color:rgba(15,23,42,.5)}
-.chip{font-size:8px;font-weight:700;padding:2px 8px;border-radius:20px;text-transform:uppercase;letter-spacing:.5px}
-.chip-pass{background:rgba(16,185,129,.12);color:#059669;border:1px solid rgba(16,185,129,.28)}
-.chip-on{background:rgba(245,158,11,.12);color:#b45309;border:1px solid rgba(245,158,11,.28)}
-.chip-warn{background:rgba(239,68,68,.12);color:#dc2626;border:1px solid rgba(239,68,68,.28)}
-
-/* CO BAR */
-.co-row{display:flex;align-items:center;gap:9px;margin-bottom:12px}
-.co-row:last-child{margin-bottom:0}
-.co-dot{width:8px;height:8px;border-radius:3px;flex-shrink:0}
-.co-name{font-size:13px;font-weight:700;width:56px;color:rgba(15,23,42,.85)}
-.co-bg{flex:1;height:7px;background:rgba(15,23,42,.08);border-radius:5px;overflow:hidden}
-.co-fill{height:100%;border-radius:5px;transition:width 1.1s ease}
-.co-stat{text-align:right;min-width:86px}
-.co-km{font-size:13px;font-weight:700;color:rgba(15,23,42,.9)}
-.co-ppl{font-size:10px;color:rgba(15,23,42,.42)}
-
-/* CHART */
-.ch{position:relative}
-.ch-250{height:250px}.ch-280{height:280px}.ch-200{height:200px}
-
-/* LOADING */
-.loading-overlay{position:fixed;inset:0;background:rgba(244,246,251,.92);backdrop-filter:blur(10px);z-index:200;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px}
-.loading-overlay.hide{display:none}
-.spinner{width:44px;height:44px;border:3px solid rgba(15,23,42,.1);border-top-color:#f59e0b;border-radius:50%;animation:spin .75s linear infinite;box-shadow:0 0 22px rgba(245,158,11,.2)}
-@keyframes spin{to{transform:rotate(360deg)}}
-.loading-text{color:rgba(15,23,42,.6);font-size:14px;font-weight:600}
-.error-banner{background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.25);border-radius:12px;padding:12px 16px;color:#dc2626;font-size:13px;margin-bottom:16px;display:none}
-.error-banner.show{display:block}
-
-/* HL ROWS */
-.hl{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-radius:10px;margin-bottom:8px;border-left:3px solid}
-.hl:last-child{margin-bottom:0}
-.hl-label{font-size:12px;font-weight:600;color:rgba(15,23,42,.7)}
-.hl-val{font-size:12px;font-weight:700}
-.hl-gold{background:rgba(245,158,11,.08);border-color:#f59e0b}.hl-gold .hl-val{color:#b45309}
-.hl-blue{background:rgba(59,130,246,.08);border-color:#3b82f6}.hl-blue .hl-val{color:#1d4ed8}
-.hl-green{background:rgba(16,185,129,.08);border-color:#10b981}.hl-green .hl-val{color:#059669}
-.hl-purple{background:rgba(139,92,246,.08);border-color:#8b5cf6}.hl-purple .hl-val{color:#7c3aed}
-
-/* ===== RESPONSIVE ===== */
-/* Small laptop / large tablet */
-@media(max-width:1100px){
-  .main{max-width:100%}
-  .g4{grid-template-columns:repeat(2,1fr)}
-  .g-32,.g-23{grid-template-columns:1fr}
+/* running figure */
+.fig line,.fig circle{stroke-linecap:round}
+.th,.sh,.ua,.fa{transform-box:view-box}
+.th{transform-origin:0 -16px;rotate:-48deg}.th.b{rotate:28deg}
+.sh{transform-origin:0 -7px;rotate:22deg}.th.b .sh{rotate:58deg}
+.ua{transform-origin:2px -30px;rotate:42deg}.ua.b{rotate:-34deg}
+.fa{transform-origin:2px -22px;rotate:-82deg}
+@media(prefers-reduced-motion:no-preference){
+  .run .th{animation:th .46s ease-in-out infinite}
+  .run .sh{animation:sh .46s ease-in-out infinite}
+  .run .ua{animation:ua .46s ease-in-out infinite}
+  .run .b,.run .b .sh{animation-delay:-.23s}
 }
-/* Tablet — collapse sidebar to icon rail */
-@media(max-width:900px){
-  .topbar{width:64px}
-  .brand-name{display:none}
-  .brand{justify-content:center;padding:18px 8px}
-  .nav-tab span.label{display:none}
-  .nav-tab{justify-content:center;padding:10px}
-  .nav-tab span:first-child{font-size:18px}
-  .topbar-right{padding:10px 8px}
-  .sync-info,.countdown,.sync-btn{display:none}
-  .content-area{margin-left:64px}
-  .main{padding:24px 22px 48px}
-  .hero{padding:28px 22px 24px}
-  .g2{grid-template-columns:1fr}
+@keyframes th{0%,100%{rotate:-50deg}50%{rotate:32deg}}
+@keyframes sh{0%,100%{rotate:18deg}25%{rotate:8deg}50%{rotate:42deg}76%{rotate:98deg}}
+@keyframes ua{0%,100%{rotate:46deg}50%{rotate:-40deg}}
+
+/* month rows */
+.runner{display:grid;grid-template-columns:minmax(190px,1fr) minmax(200px,1.1fr) minmax(0,3fr);gap:12px 32px;padding:22px 0;border-top:1px solid var(--line);align-items:center}
+.runner:last-child{border-bottom:1px solid var(--line)}
+.name{border:0;background:none;padding:0;text-align:left;font:600 22px/1.2 var(--head);text-decoration:underline;text-decoration-color:transparent;text-underline-offset:4px;transition:text-decoration-color .2s}
+.name:hover{text-decoration-color:currentColor}
+.chip{display:inline-flex;gap:6px;align-items:center;font-size:14px;font-weight:600;color:var(--c)}
+.chip svg{width:16px;height:16px;flex:none}
+.meter{height:10px;border-radius:5px;background:var(--line);position:relative;margin:8px 0 6px}
+.meter i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--c);width:var(--w)}
+.meter u{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink);left:var(--x)}
+.days{display:flex;align-items:end;gap:2px;height:92px}
+.days div{flex:1;height:100%;display:flex;flex-direction:column;justify-content:end;align-items:center;font-size:13px;color:var(--sub);border-radius:4px}
+.days div:hover{background:var(--tint)}
+.days i{width:100%;max-width:20px;border-radius:4px 4px 0 0;background:var(--c)}
+.days .rest i{height:2px;background:var(--line);border-radius:0}
+.days span{line-height:20px;height:20px}
+.sub{color:var(--sub);font-size:14px}
+details{margin-top:20px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center;gap:8px}
+summary::before{content:'';border:6px solid transparent;border-left-color:currentColor;border-right:0;transition:rotate .2s}
+details[open]>summary::before{rotate:90deg}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+
+/* totals */
+.totals{background:var(--tint)}
+.figs{display:grid;grid-template-columns:repeat(4,1fr);gap:24px}
+.figs .num{font-size:clamp(34px,4.6vw,58px)}
+.share{display:flex;gap:2px;height:28px;margin:28px 0 10px}
+.share i{border-radius:4px;background:var(--c);flex:var(--v) 0 0;transition:flex-grow .5s;font:600 14px/28px var(--body);padding-left:8px;color:#fff;overflow:clip}
+.legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:15px}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+
+/* race */
+.race{background:var(--grass);color:#fff}
+.race .lede{color:#d9ebe2}
+.teams{display:inline-flex;flex-wrap:wrap;gap:6px}
+.teams button{min-height:44px;padding:0 16px;border-radius:22px;border:1.5px solid currentColor;background:none;font-weight:600;display:inline-flex;align-items:center;gap:8px;transition:background-color .2s,color .2s}
+.teams button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.race .teams button[aria-pressed=true]{background:#fff;color:var(--ink);border-color:#fff}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:40px}
+#bars{position:relative}
+.lane{position:absolute;inset:0 0 auto;height:40px;display:grid;grid-template-columns:110px minmax(0,1fr);gap:12px;align-items:center;border:0;background:none;padding:0;text-align:left;color:#fff;border-radius:6px}
+.lane:hover{background:rgb(255 255 255/.08)}
+.lane b{font-weight:600;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lane div{display:flex;align-items:center;gap:10px}
+.lane i{height:22px;border-radius:0 4px 4px 0;background:var(--c);flex:none;width:calc((100% - 70px)*var(--w))}
+.lane .num{font-size:17px}
+@media(prefers-reduced-motion:no-preference){
+  .lane{transition:translate .55s cubic-bezier(.3,.7,.3,1),opacity .4s}
+  .lane i{transition:width .6s linear}
 }
-/* Mobile — bottom nav bar */
-@media(max-width:600px){
-  .topbar{position:fixed;left:0;right:0;top:auto;bottom:0;width:100%;height:auto;flex-direction:row;border-right:none;border-top:1px solid rgba(15,23,42,.08);padding:0;background:rgba(255,255,255,.97);box-shadow:0 -2px 16px rgba(15,23,42,.06)}
-  .brand{display:none}
-  .nav-tabs{flex-direction:row;padding:6px 4px calc(6px + env(safe-area-inset-bottom));justify-content:space-around;flex:1;gap:0}
-  .nav-tab{flex-direction:column;gap:3px;font-size:10px;padding:6px 4px;flex:1;justify-content:center;border:none !important;border-radius:8px}
-  .nav-tab.active{background:linear-gradient(135deg,rgba(59,130,246,.15),rgba(124,58,237,.12));color:#4338ca;box-shadow:none}
-  .nav-tab span.label{display:block;font-size:9px}
-  .nav-tab span:first-child{font-size:19px}
-  .topbar-right{display:none}
-  .content-area{margin-left:0;padding-bottom:calc(72px + env(safe-area-inset-bottom))}
-  .main{padding:16px 14px 24px}
-  .hero{padding:20px 16px}
-  .hero h1{font-size:22px}
-  .hero-sub{font-size:12px}
-  .hero-meta{gap:8px;margin-top:14px}
-  .last-updated{display:none}
-  .stat{padding:12px 14px;gap:8px}
-  .stat-val{font-size:22px}
-  .stat-icon{font-size:17px;margin-bottom:0}
-  .stat-label{font-size:11px}
-  .stat-note{width:100%;margin-top:2px;text-align:right}
-  .card{padding:16px;border-radius:14px}
-  .g4{grid-template-columns:repeat(2,1fr);gap:12px}
-  .g2,.g-32,.g-23{gap:14px}
-  .share-notice{padding:12px 16px}
-  .race-company{width:56px;font-size:12px}
-  .race-bg{height:36px}
-  .race-fill{padding:0 10px;font-size:11px;min-width:64px}
-  .race-km{width:64px;font-size:12px}
-  .modal-box{border-radius:18px}
+.when{font-size:clamp(48px,6vw,76px)}
+.stage dl{margin:18px 0 0;display:grid;gap:14px}
+.stage dt{color:#d9ebe2;font-size:15px}.stage dd{margin:0;font:600 24px/1.2 var(--head)}
+
+/* leaderboard */
+.podium{display:grid;grid-template-columns:1fr 1.15fr 1fr;gap:4px;align-items:end;max-width:760px;margin:0 auto 32px;text-align:center}
+.podium button{border:0;background:none;padding:0;display:block;width:100%}
+.podium svg{height:92px;width:80px;overflow:visible;display:block;margin:0 auto -2px;transition:translate .25s}
+.podium button:hover svg{translate:0 -8px}
+.step{background:var(--tartan);color:#fff;border-radius:6px 6px 0 0;padding:14px 8px;height:var(--h);transform-origin:bottom}
+.step .num{font-size:34px;display:block;margin-bottom:6px}
+.step b{display:block;font:600 18px/1.2 var(--head);overflow-wrap:anywhere}
+.board th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:0}
+.board th button{border:0;background:none;padding:10px 8px;font-weight:600;min-height:44px;white-space:nowrap}
+.board th span{padding:10px 8px;display:block}
+.board td{padding:8px;border-bottom:1px solid var(--line)}
+.board tbody tr{cursor:pointer;transition:background-color .15s}
+.board tbody tr:hover{background:var(--tint)}
+.board .r{text-align:right;font-variant-numeric:tabular-nums}
+.board .name{font-size:17px}
+.dist{height:10px;border-radius:0 4px 4px 0;background:var(--c);width:var(--w)}
+.spark{display:block;width:150px;height:28px}
+input[type=search],select{min-height:44px;border:1.5px solid #b9a7a1;border-radius:22px;padding:0 16px;background:#fff;font-size:16px}
+
+/* trends */
+.two{display:grid;grid-template-columns:1fr 1fr;gap:48px}
+.plot{display:block;width:100%;overflow:visible}
+.plot text{font:13px var(--body);fill:var(--sub)}
+.plot .lab{font-weight:600;fill:var(--ink);font-size:14px}
+.heat{font-size:12px;border-spacing:2px;border-collapse:separate;min-width:1060px}
+.heat thead th{vertical-align:top;line-height:1.25}.heat th{font-weight:500;color:var(--sub);padding:2px;font-size:13px;white-space:nowrap}
+.heat th:first-child{position:sticky;left:0;background:var(--paper);text-align:left;padding-right:10px;z-index:1}
+.heat td{height:28px;text-align:center;border-radius:4px;background:#f7f1ef;font-variant-numeric:tabular-nums;padding:0}
+.heat .name{font:600 14px var(--body);color:var(--ink)}
+.heat td[data-tip]:hover{outline:2px solid var(--ink)}
+.log{font-size:13px;min-width:900px}.log td,.log th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:center;font-weight:500}
+.log td:first-child,.log th:first-child{text-align:left;font-weight:600;position:sticky;left:0;background:#fff}
+.moves{display:grid;gap:0}
+.moves div{display:grid;grid-template-columns:minmax(0,1fr) auto 78px;gap:16px;padding:10px 0;border-bottom:1px solid var(--line);align-items:center}
+.moves span:last-child{text-align:right;font-weight:600;color:var(--c)}
+.recs{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;margin-top:0}
+.recs .num{font-size:28px;margin:4px 0}
+.records{background:var(--tartan);color:#fff}.records h2{margin-bottom:24px}.records .sub{color:#fff}
+
+/* tooltip, dialog, notices */
+#tip{position:fixed;z-index:60;pointer-events:none;background:var(--ink);color:#fff;border-radius:8px;padding:8px 12px;font-size:14px;line-height:1.45;opacity:0;transition:opacity .12s;left:0;top:0;max-width:260px;white-space:pre-line}
+#tip.on{opacity:1}
+dialog{border:0;border-radius:16px;padding:0;width:min(760px,calc(100vw - 24px));max-height:calc(100dvh - 24px);color:var(--ink);background:#fff;opacity:0;transition:opacity .25s,translate .25s,display .25s,overlay .25s;transition-behavior:allow-discrete}
+dialog[open]{opacity:1}
+dialog::backdrop{background:rgb(36 21 18/.6)}
+@starting-style{dialog[open]{opacity:0}}
+@media(prefers-reduced-motion:no-preference){dialog{translate:0 28px}dialog[open]{translate:0 0}@starting-style{dialog[open]{translate:0 28px}}}
+.dh{background:var(--tartan);color:#fff;padding:22px 24px;display:flex;gap:16px;align-items:center}
+.dh h2{overflow-wrap:anywhere}.dh>div{flex:1}
+.db{padding:24px}
+.db .figs{gap:16px;margin-bottom:24px}.db .figs .num{font-size:32px}
+.x{width:44px;height:44px;border-radius:50%;border:0;background:rgb(255 255 255/.18);color:#fff;font-size:20px;flex:none}
+.x:hover{background:rgb(255 255 255/.32)}
+#notice{background:#ffe08a;color:var(--ink);padding:12px max(16px,4vw);font-weight:500}
+footer{background:var(--tartan-deep);color:#fff}
+footer.band{padding-block:24px;font-size:15px}
+[hidden]{display:none!important}
+@media(max-width:1000px){.runner{grid-template-columns:1fr 1.2fr}.days{grid-column:1/-1}.stage{grid-template-columns:1fr}.stage aside{order:-1}.stage dl{grid-template-columns:repeat(4,1fr)}.two{grid-template-columns:1fr}}
+@media(max-width:700px){
+  .bar b,.sync #next{display:none}.bar{gap:8px}
+  .figs,.recs,.stage dl{grid-template-columns:1fr 1fr}
+  .runner{grid-template-columns:1fr}
+  .lane{grid-template-columns:92px minmax(0,1fr);gap:8px;font-size:15px}.db{padding:20px 16px}.db .btn{padding:0 14px}
+  .board .opt{display:none}.board{table-layout:auto}
+  .race .ctl{flex-wrap:wrap}.race .ctl input{flex:1 1 60%}.days{gap:1px}.days span.odd{visibility:hidden}
+  .podium svg{height:70px}
 }
-/* Small phones */
-@media(max-width:380px){
-  .g4{grid-template-columns:1fr 1fr;gap:10px}
-  .stat-val{font-size:19px}
-  .stat-label{font-size:10px}
-  .nav-tab span.label{font-size:8px}
-}
-
-/* MODAL */
-/* Native <dialog>: the browser handles top-layer stacking, centring, focus
-   trapping and Esc. We only style the box and the ::backdrop. */
-.modal-overlay{position:fixed;inset:0;margin:auto;border:none;padding:0;background:transparent;width:min(640px,calc(100vw - 40px));max-width:none;height:fit-content;max-height:90vh;overflow:visible;color:var(--text)}
-body:has(dialog[open]){overflow:hidden}
-.modal-overlay::backdrop{background:rgba(15,23,42,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-.modal-box{background:#ffffff;border:1px solid rgba(15,23,42,.08);border-radius:24px;max-width:640px;width:100%;max-height:90vh;overflow-y:auto;position:relative;animation:fadeIn .2s ease;box-shadow:0 20px 60px rgba(15,23,42,.25)}
-.modal-close{position:absolute;top:16px;right:16px;background:rgba(15,23,42,.06);border:1px solid rgba(15,23,42,.1);color:rgba(15,23,42,.6);width:34px;height:34px;border-radius:50%;cursor:pointer;font-size:20px;display:flex;align-items:center;justify-content:center;transition:all .2s;z-index:10}
-.modal-close:hover{background:rgba(15,23,42,.12);color:#0f172a}
-
-/* ===== VIEW TRANSITIONS (tab switching) ===== */
-@view-transition{navigation:auto}
-::view-transition-old(view-pane){animation:vtOut .18s ease both}
-::view-transition-new(view-pane){animation:vtIn .22s ease both}
-@keyframes vtOut{to{opacity:0}}
-@keyframes vtIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.view.active{view-transition-name:view-pane}
-
-/* ===== SCROLL AFFORDANCE for the Daily Log table ===== */
-.scroll-x{overflow-x:auto;position:relative;
-  /* Gradient "fades" pinned to the scroll edges: they disappear automatically
-     when you reach either end, hinting that more columns exist. */
-  background:
-    linear-gradient(to right,#fff 30%,rgba(255,255,255,0)) left center,
-    linear-gradient(to left,#fff 30%,rgba(255,255,255,0)) right center,
-    radial-gradient(farthest-side at 0 50%,rgba(15,23,42,.14),transparent) left center,
-    radial-gradient(farthest-side at 100% 50%,rgba(15,23,42,.14),transparent) right center;
-  background-repeat:no-repeat;
-  background-size:44px 100%,44px 100%,14px 100%,14px 100%;
-  background-attachment:local,local,scroll,scroll}
-
-/* ===== REDUCED MOTION =====
-   Respect users who ask for less animation (vestibular disorders, migraine). */
-@media (prefers-reduced-motion: reduce){
-  *,*::before,*::after{
-    animation-duration:.001ms !important;
-    animation-iteration-count:1 !important;
-    transition-duration:.001ms !important;
-    scroll-behavior:auto !important}
-  .sync-blink,.tag-dot{animation:none !important}
-  ::view-transition-old(view-pane),::view-transition-new(view-pane){animation:none !important}
-}
-/* RACE */
-.race-bar-row{display:flex;align-items:center;gap:14px;margin-bottom:18px}
-.race-bar-row:last-child{margin-bottom:0}
-.race-company{font-size:14px;font-weight:800;width:72px;flex-shrink:0}
-.race-bg{flex:1;height:44px;background:rgba(15,23,42,.05);border-radius:12px;overflow:hidden}
-.race-fill{height:100%;border-radius:12px;display:flex;align-items:center;padding:0 16px;font-size:12px;font-weight:700;color:#fff;transition:width 1.5s cubic-bezier(.4,0,.2,1);min-width:90px;white-space:nowrap;overflow:hidden}
-.race-km{font-size:14px;font-weight:800;width:100px;text-align:right;flex-shrink:0}
-/* MONTH COMPARE */
-.mc-row{display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid rgba(15,23,42,.06)}
-.mc-row:last-child{border-bottom:none}
-.mc-delta{font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px}
-.mc-up{background:rgba(16,185,129,.12);color:#059669}
-.mc-down{background:rgba(239,68,68,.12);color:#dc2626}
-.mc-same{background:rgba(15,23,42,.06);color:rgba(15,23,42,.5)}
-/* EXPORT */
-.export-btn{background:rgba(139,92,246,.1);border:1px solid rgba(139,92,246,.3);color:#7c3aed;font-size:11px;font-weight:600;padding:5px 12px;border-radius:8px;cursor:pointer;transition:all .2s}
-.export-btn:hover{background:rgba(139,92,246,.16)}
-/* PB BADGE */
-.pb-badge{font-size:9px;font-weight:700;padding:1px 6px;border-radius:5px;background:rgba(245,158,11,.18);color:#fbbf24;border:1px solid rgba(245,158,11,.28);margin-left:6px}
-
-/* RACE MONTH PILLS */
-.race-mo-pill{padding:4px 12px;border-radius:20px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid rgba(15,23,42,.08);background:rgba(15,23,42,.03);color:rgba(15,23,42,.5);transition:all .15s}
-.race-mo-pill:hover{border-color:rgba(59,130,246,.4);color:#1d4ed8}
-.race-mo-pill.on{background:rgba(59,130,246,.14);border-color:rgba(59,130,246,.5);color:#1d4ed8}
-/* INDIVIDUAL RACE ROW */
-.irace-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid rgba(15,23,42,.05)}
-.irace-row:last-child{border-bottom:none}
-.irace-rank{width:28px;text-align:center;flex-shrink:0;font-size:16px}
-.irace-av{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#fff;flex-shrink:0}
-.irace-meta{flex:1;min-width:0}
-.irace-name{font-size:13px;font-weight:600;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:5px}
-.irace-bar-bg{height:10px;background:rgba(15,23,42,.07);border-radius:5px;overflow:hidden}
-.irace-bar-fill{height:100%;border-radius:5px;transition:width 1.3s cubic-bezier(.4,0,.2,1)}
-.irace-km{width:60px;text-align:right;font-size:13px;font-weight:800;flex-shrink:0}
-
-/* RACE MONTH PILLS */
-.race-mo-pill{padding:4px 12px;border-radius:20px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid rgba(15,23,42,.08);background:rgba(15,23,42,.03);color:rgba(15,23,42,.5);transition:all .15s}
-.race-mo-pill:hover{border-color:rgba(59,130,246,.4);color:#1d4ed8}
-.race-mo-pill.on{background:rgba(59,130,246,.14);border-color:rgba(59,130,246,.5);color:#1d4ed8}
-/* INDIVIDUAL RACE ROW */
-.irace-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid rgba(15,23,42,.05)}
-.irace-row:last-child{border-bottom:none}
-.irace-rank{width:28px;text-align:center;flex-shrink:0;font-size:16px}
-.irace-av{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#fff;flex-shrink:0}
-.irace-meta{flex:1;min-width:0}
-.irace-name{font-size:13px;font-weight:600;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:5px}
-.irace-bar-bg{height:10px;background:rgba(15,23,42,.07);border-radius:5px;overflow:hidden}
-.irace-bar-fill{height:100%;border-radius:5px;transition:width 1.3s cubic-bezier(.4,0,.2,1)}
-.irace-km{width:60px;text-align:right;font-size:13px;font-weight:800;flex-shrink:0}
 </style>
 </head>
 <body>
+<header class="bar">
+  <b>SSO Running Challenge</b>
+  <nav class="links" aria-label="Sections">
+    <a href="#month">This month</a><a href="#race">Race</a><a href="#leaderboard">Leaderboard</a><a href="#trends">Trends</a>
+  </nav>
+  <div class="sync"><span id="next"></span><button id="refresh" type="button">Refresh</button></div>
+</header>
+<div id="notice" role="status" hidden></div>
 
-<!-- LOADING -->
-<div class="loading-overlay" id="loading">
-  <div class="spinner"></div>
-  <div class="loading-text" id="loading-text">Connecting to Google Sheets...</div>
+<main>
+<section class="band hero" id="top" aria-labelledby="title">
+  <h1 id="title">Runners are warming up</h1>
+  <p id="subtitle">Fetching the latest distances from Google Sheets.</p>
+  <svg id="track" role="group" aria-label="Running track. One lap is each runner's monthly target."></svg>
+  <div class="row ctl" id="ctl" hidden>
+    <button class="btn light" id="play" type="button">Replay</button>
+    <input type="range" id="day" min="0" step="1" aria-label="Day of the month">
+    <output id="dayout" for="day"></output>
+  </div>
+</section>
+
+<div id="content" hidden>
+<section class="band" id="month">
+  <div class="split"><div><h2 id="mtitle"></h2><p class="lede" id="mlede"></p></div></div>
+  <div id="runners"></div>
+  <details><summary>Daily distances as a table</summary><div class="scroll" tabindex="0" role="region" aria-label="Daily kilometres per runner" id="log"></div></details>
+</section>
+
+<section class="band totals" aria-label="All-time totals">
+  <div class="figs" id="figs"></div>
+  <div class="share" id="share" role="img"></div>
+  <div class="legend" id="shareleg"></div>
+</section>
+
+<section class="band race" id="race">
+  <div class="split"><div><h2>How the ranking changed</h2><p class="lede" id="racelede"></p></div><div class="teams" data-teams></div></div>
+  <div class="stage">
+    <div id="bars"></div>
+    <aside><div class="num when" id="when"></div><dl id="rstats"></dl></aside>
+  </div>
+  <div class="row ctl">
+    <button class="btn light" id="rplay" type="button">Play</button>
+    <input type="range" id="rmonth" min="0" step="1" aria-label="Month">
+    <button class="btn light" id="mode" type="button" aria-pressed="false">Show single month</button>
+  </div>
+</section>
+
+<section class="band" id="leaderboard">
+  <div class="split"><div><h2>All-time leaderboard</h2><p class="lede" id="lblede"></p></div>
+    <div class="row"><div class="teams" data-teams></div></div></div>
+  <div class="podium" id="podium"></div>
+  <div class="row" style="margin-bottom:12px"><input type="search" id="q" placeholder="Search runner" aria-label="Search runner"><button class="btn" id="poster" type="button">Share as image</button></div>
+  <table class="board"><thead><tr>
+    <th><span>#</span></th><th><button type="button" data-sort="name">Runner</button></th>
+    <th class="opt" style="width:30%"><span>Distance</span></th>
+    <th class="r"><button type="button" data-sort="total">Total km</button></th>
+    <th class="r opt"><button type="button" data-sort="months">Months</button></th>
+    <th class="opt"><span>Month by month</span></th></tr></thead><tbody id="lb"></tbody></table>
+  <p class="lede" id="none" hidden>No runner matches that search.</p>
+</section>
+
+<section class="band records"><h2>Records</h2><div class="recs" id="recs"></div></section>
+
+<section class="band" id="trends">
+  <div class="split"><div><h2>Head to head</h2><p class="lede" id="h2h"></p></div>
+    <div class="row"><select id="ra" aria-label="First runner"></select><span>vs</span><select id="rb" aria-label="Second runner"></select></div></div>
+  <svg class="plot" id="duel" height="320" role="img"></svg>
+
+  <div class="split" style="margin:64px 0 16px"><div><h2>Distance by month and company</h2><p class="lede">Kilometres run each month, stacked by company.</p></div><div class="legend" id="teamleg"></div></div>
+  <svg class="plot" id="stack" height="300" role="img" aria-label="Monthly distance by company. The monthly table below has the same figures by runner."></svg>
+
+  <div class="two" style="margin-top:64px">
+    <div><h2 id="mvh"></h2><p class="lede" style="margin-bottom:12px">Biggest distances first.</p><div class="moves" id="moves"></div></div>
+    <div><h2>How far is a typical month?</h2><p class="lede" style="margin-bottom:12px">Number of runner-months in each distance range.</p><svg class="plot" id="hist" height="320" role="img"></svg></div>
+  </div>
+
+  <div class="split" style="margin:64px 0 16px"><div><h2>Every runner, every month</h2><p class="lede">Darker means more kilometres. Select a name for the full profile.</p></div><div class="teams" data-teams></div></div>
+  <div class="scroll" tabindex="0" role="region" aria-label="Monthly kilometres per runner"><table class="heat" id="heat"></table></div>
+</section>
 </div>
-
-<!-- TOPBAR -->
-<nav class="topbar">
-  <div class="brand">
-    <div class="brand-icon">🏃</div>
-    <div class="brand-name">SSO <span>Running</span> Challenge</div>
-  </div>
-  <div class="nav-tabs" role="tablist" aria-label="Dashboard sections">
-    <button class="nav-tab active" role="tab" aria-selected="true" onclick="showView('overview',this)"><span>📊</span><span class="label">Overview</span></button>
-    <button class="nav-tab" role="tab" aria-selected="false" onclick="showView('leaderboard',this)"><span>🏆</span><span class="label">Leaderboard</span></button>
-    <button class="nav-tab" role="tab" aria-selected="false" onclick="showView('performance',this)"><span>📈</span><span class="label">Performance</span></button>
-    <button class="nav-tab" role="tab" aria-selected="false" onclick="showView('current',this)"><span>🗓</span><span class="label" id="current-tab-label">This Month</span></button>
-    <button class="nav-tab" role="tab" aria-selected="false" onclick="showView('race',this)"><span>🏁</span><span class="label">Race</span></button>
-  </div>
-  <div class="topbar-right">
-    <div class="countdown"><div class="countdown-bar"><div class="countdown-fill" id="cd-bar" style="width:100%"></div></div><span id="cd-text">5:00</span></div>
-    <div class="sync-info"><div class="sync-dot" id="sync-dot"></div><span id="sync-label">--</span></div>
-    <button class="sync-btn" id="sync-btn" onclick="fetchData(true)">↻ Refresh</button>
-  </div>
-</nav>
-<div class="content-area">
-<!-- SHARE NOTICE -->
-<div class="share-notice" id="share-notice">
-  <div class="share-notice-icon">🔓</div>
-  <div class="share-notice-body">
-    <div class="share-notice-title">One-time setup: Share your Google Sheet</div>
-    <div class="share-notice-sub">ตั้งค่า sharing เป็น "Anyone with the link → Viewer" เพื่อให้ dashboard ดึงข้อมูลได้</div>
-  </div>
-  <a class="share-link" href="https://docs.google.com/spreadsheets/d/1q6-j_DQGN1zdtv8WA0OZYvJfkTN3_eUFc8fiTm9mae4/edit?usp=sharing" target="_blank">Open Sheet →</a>
-</div>
-
-<!-- HERO -->
-<div class="hero" id="hero" style="display:none">
-  <h1>Running Challenge<br><span>Performance Dashboard</span></h1>
-  <div class="hero-sub">Live sync from Google Sheets · Auto-refreshes every 5 minutes</div>
-  <div class="hero-meta">
-    <div class="hero-pill gold" id="pill-runners">-- Runners</div>
-    <div class="hero-pill gold" id="pill-km">-- Total KM</div>
-    <div class="hero-pill" id="pill-period">Sep 2024 – Present</div>
-    <div class="hero-pill">Stream · SSO · CGC</div>
-    <div class="hero-pill" id="pill-daysleft" style="display:none"></div>
-    <div class="last-updated" id="last-updated">--</div>
-  </div>
-</div>
-
-<!-- CONTENT -->
-<div class="main" id="app-main" style="display:none">
-  <div class="error-banner" id="error-banner"></div>
-
-  <!-- OVERVIEW -->
-  <div class="view active" id="view-overview">
-    <div class="sec">Key Metrics</div>
-    <div class="g4">
-      <div class="stat"><div class="bar" style="background:linear-gradient(90deg,#1d4ed8,#60a5fa)"></div><div class="stat-icon">🏃</div><div class="stat-val" id="s-km">--</div><div class="stat-label">Total Kilometers</div><div class="stat-note" style="color:var(--blue)" id="s-km-note">--</div></div>
-      <div class="stat"><div class="bar" style="background:linear-gradient(90deg,#d97706,#fbbf24)"></div><div class="stat-icon">👥</div><div class="stat-val" id="s-runners">--</div><div class="stat-label">Total Runners · 3 Companies</div><div class="stat-note" style="color:var(--gold)">Stream · SSO · CGC</div></div>
-      <div class="stat"><div class="bar" style="background:linear-gradient(90deg,#059669,#34d399)"></div><div class="stat-icon">📅</div><div class="stat-val" id="s-months">--</div><div class="stat-label">Months of Competition</div><div class="stat-note" style="color:var(--green)" id="s-period">--</div></div>
-      <div class="stat"><div class="bar" style="background:linear-gradient(90deg,#7c3aed,#a78bfa)"></div><div class="stat-icon">🏆</div><div class="stat-val" id="s-top">--</div><div class="stat-label">Top Runner</div><div class="stat-note" style="color:var(--purple)" id="s-top-km">--</div></div>
-    </div>
-    <div class="g-32">
-      <div class="card">
-        <div class="card-head">Performance by Individual <span class="tag tag-blue">All-Time KM</span></div>
-        <div id="co-bars"></div>
-        <div style="border-top:1px solid var(--border);margin-top:18px;padding-top:14px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;text-align:center">
-          <div><div style="font-size:17px;font-weight:800" id="stat-avg">--</div><div style="font-size:10px;color:var(--muted);margin-top:2px">Avg KM / runner</div></div>
-          <div><div style="font-size:17px;font-weight:800" id="stat-avgmo">--</div><div style="font-size:10px;color:var(--muted);margin-top:2px">Avg KM / month</div></div>
-          <div><div style="font-size:17px;font-weight:800" id="stat-top3">--</div><div style="font-size:10px;color:var(--muted);margin-top:2px">Top-3 combined</div></div>
-        </div>
-      </div>
-      <div class="card">
-        <div class="card-head">KM Share by Runner</div>
-        <div class="ch ch-200"><canvas id="donutChart"></canvas></div>
-      </div>
-    </div>
-    <div class="g2">
-      <div class="card">
-        <div class="card-head">Project Highlights</div>
-        <div id="highlights"></div>
-      </div>
-      <div class="card">
-        <div class="card-head">Cumulative Growth — Top Runner <span class="tag tag-gold" id="cumul-label">--</span></div>
-        <div class="ch ch-200"><canvas id="cumulChart"></canvas></div>
-      </div>
-    </div>
-    <div class="card" style="margin-bottom:24px">
-      <div class="card-head">This Month vs Last Month <span class="tag tag-blue" id="mc-label">--</span></div>
-      <div id="month-compare" style="max-height:300px;overflow-y:auto"></div>
-    </div>
-  </div>
-
-  <!-- LEADERBOARD -->
-  <div class="view" id="view-leaderboard">
-    <div class="card">
-      <div class="card-head">Runner Leaderboard — Total Distance <span class="tag tag-gold">All-Time</span><button class="export-btn" onclick="exportLeaderboard()">📸 Share</button></div>
-      <div class="search-wrap"><span class="si">🔍</span><input class="search-input" type="text" placeholder="Search runner..." oninput="filterLB(this.value)"></div>
-      <div class="filter-row">
-        <div class="fp on" onclick="teamFilter('all',this)">All</div>
-        <div class="fp s" onclick="teamFilter('stream',this)">Stream</div>
-        <div class="fp t" onclick="teamFilter('sso',this)">SSO</div>
-        <div class="fp c" onclick="teamFilter('cgc',this)">CGC</div>
-      </div>
-      <div style="overflow-x:auto">
-        <table class="lb-table">
-          <thead><tr>
-            <th scope="col" style="width:40px">#</th>
-            <th onclick="sortLB('name')">Runner <span id="sort-name"></span></th>
-            <th onclick="sortLB('total')">Total KM <span id="sort-total">↓</span></th>
-            <th class="r" onclick="sortLB('months')">Months Active <span id="sort-months"></span></th>
-            <th style="width:160px">Progress Bar</th>
-          </tr></thead>
-          <tbody id="lb-body"></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-  <!-- PERFORMANCE -->
-  <div class="view" id="view-performance">
-    <div class="card" style="margin-bottom:20px">
-      <div class="card-head">Monthly Distance — Top Runners <span class="tag tag-blue">Historical</span></div>
-      <div class="ch ch-280"><canvas id="perfChart"></canvas></div>
-    </div>
-    <div class="g2">
-      <div class="card">
-        <div class="card-head">Top Runner Monthly Heatmap <span class="tag tag-gold" id="hm-label">--</span></div>
-        <div id="heatmap"></div>
-      </div>
-      <div class="card">
-        <div class="card-head">Monthly KM Distribution</div>
-        <div class="ch ch-250"><canvas id="distChart"></canvas></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- RACE -->
-  <div class="view" id="view-race">
-    <div class="card" style="margin-bottom:16px">
-      <div class="card-head">Select Month <span class="tag tag-blue" id="race-mo-tag">--</span></div>
-      <div id="race-month-pills" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px"></div>
-    </div>
-    <div class="g-32">
-      <div class="card">
-        <div class="card-head">Individual Race <span class="tag tag-live"><div class="tag-dot"></div>Animated</span></div>
-        <div id="race-individual-bars" style="padding:4px 0"></div>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:16px">
-        <div class="g4" id="race-month-kpis" style="margin-bottom:0"></div>
-        <div class="card">
-          <div class="card-head">Company Breakdown</div>
-          <div id="race-company-breakdown"></div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- CURRENT MONTH -->
-  <div class="view" id="view-current">
-    <div class="sec" id="curr-sec">Current Month</div>
-    <div class="g4" id="curr-kpis"></div>
-    <div class="g-32">
-      <div class="card">
-        <div class="card-head" style="font-size:15px">Runner Progress <span class="tag tag-live"><div class="tag-dot"></div>Live</span></div>
-        <div id="curr-runners"></div>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:18px">
-        <div class="card" style="flex:1">
-          <div class="card-head">Completion Rate</div>
-          <div class="ch ch-200"><canvas id="radarChart"></canvas></div>
-        </div>
-        <div class="card">
-          <div class="card-head">Required Pace (days left)</div>
-          <div id="pace-table"></div>
-        </div>
-      </div>
-    </div>
-    <div class="card" style="margin-top:18px">
-      <div class="card-head">Daily Log <span class="tag tag-blue" id="daily-log-tag">--</span></div>
-      <div id="daily-log" class="scroll-x" tabindex="0" role="region" aria-label="Daily kilometres per runner, scroll horizontally for more days"></div>
-    </div>
-  </div>
-</div>
-
-<div id="app-footer" style="display:none;background:#f1f5f9;padding:16px 40px;text-align:center;font-size:11px;color:rgba(15,23,42,.45)">
-  <span>SSO Running Challenge · Live from Google Sheets · <span id="footer-updated">--</span></span>
-</div>
+</main>
+<footer class="band"><span id="foot">SSO Running Challenge</span></footer>
+<div id="tip" role="tooltip"></div>
+<dialog id="profile" closedby="any" aria-labelledby="pname"></dialog>
+<dialog id="share-dlg" closedby="any" aria-label="Leaderboard image"></dialog>
 
 <script>
-// ══════════════════════════════════════════════════
-//  CONFIG  — only edit these if the sheet changes
-// ══════════════════════════════════════════════════
-// Chart.js is loaded with `defer`, so it is NOT available while this inline
-// script runs. Apply its defaults once it has actually loaded (DOMContentLoaded
-// fires after deferred scripts execute).
-function applyChartDefaults(){
-  if (typeof Chart === 'undefined') return;
-  Chart.defaults.color = 'rgba(15,23,42,0.55)';
-  Chart.defaults.borderColor = 'rgba(15,23,42,0.08)';
-  Chart.defaults.font.family = "'Inter', 'Noto Sans Thai', system-ui, sans-serif";
+{
+// ── Config: only edit these if the sheet changes ─────────────────────────
+const API_URL='https://script.google.com/macros/s/AKfycbzp0ayK3ojeL1gFXOi26OnrFApxXEM4uaGF412bneigGqog3h5EYwSbAAcwP_TJJLIJ/exec';
+const REFRESH=300;                 // seconds between automatic refreshes
+const ON_TRACK=.85;                // on track = at least 85% of the even pace
+const TEAMS={STREAM:['Stream','--stream'],SSO:['SSO','--sso'],CGC:['CGC','--cgc']};
+
+// ── Helpers ──────────────────────────────────────────────────────────────
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const n0=v=>Math.round(v).toLocaleString('en-US'), n1=v=>(+v).toLocaleString('en-US',{maximumFractionDigits:1});
+const calm=matchMedia('(prefers-reduced-motion:reduce)');
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const teamName=t=>TEAMS[t]?.[0]||'Other', col=t=>`var(${TEAMS[t]?.[1]||'--other'})`;
+const sum=a=>a.reduce((s,v)=>s+v,0);
+// Months are rounded in the sheet; end on the sheet's own total so every section shows the same number.
+const upTo=(r,i)=>{const s=sum(months.slice(0,i+1).map(k=>r.monthly[k]||0));return i===months.length-1&&Math.abs(s-r.total)<3?r.total:s};
+const MON={Jan:1,Feb:2,Mar:3,Apr:4,May:5,Jun:6,June:6,Jul:7,July:7,Aug:8,Sep:9,Sept:9,Oct:10,Nov:11,Dec:12};
+const FULL=['','January','February','March','April','May','June','July','August','September','October','November','December'];
+// 'S01'..'S03' are the seasons before Sep 2024, so they sort first.
+const parse=k=>{const m=/^([A-Za-z]+)(\d+)$/.exec(k);if(!m)return[0,0];return MON[m[1]]?[+m[2]<100?2000+ +m[2]:+m[2],MON[m[1]]]:[0,+m[2]]};
+const order=k=>{const[y,m]=parse(k);return y*100+m};
+const label=k=>{const[y,m]=parse(k);return y?FULL[m].slice(0,3)+' '+String(y).slice(2):'Season '+m};
+const tick=k=>{const[y,m]=parse(k);return y?FULL[m].slice(0,3):'S'+m};
+function tween(ms,step,done){                        // returns a cancel function
+  if(calm.matches){step(1);done?.();return()=>{}}
+  let id,t0;const f=t=>{t0??=t;const p=Math.min(1,(t-t0)/ms);step(p);p<1?id=requestAnimationFrame(f):done?.()};
+  id=requestAnimationFrame(f);return()=>cancelAnimationFrame(id);
+}
+const ease=p=>1-(1-p)**3;
+
+// ── State ────────────────────────────────────────────────────────────────
+let runners=[],months=[],month=null,team='all',query='',sort={key:'total',dir:-1},left=REFRESH,first=true,had=false;
+const inTeam=r=>team==='all'||r.team===team;
+
+// Keep only the fields the page shows. The API also returns private fields; they are never stored or drawn.
+function clean(d){
+  const rs=(d.runners||[]).map(r=>({name:String(r.name||''),team:String(r.team||'').toUpperCase(),total:+r.total||0,
+    monthly:Object.fromEntries(Object.entries(r.monthly||{}).map(([k,v])=>[k,+v||0]))})).filter(r=>r.name);
+  const c=d.currentMonth,ok=c&&!c.error&&c.runners?.length;
+  return{runners:rs,currentMonth:ok?{tab:c.tab,days:+c.daysInMonth||30,today:+c.today||new Date().getDate(),
+    runners:c.runners.map(r=>({name:String(r.runner||''),champion:String(r.champion||''),min:+r.minKm||0,km:+r.km||0,pct:+r.pct||0,
+      time:String(r.timeStr||''),passed:!!r.passed,daily:Object.fromEntries(Object.entries(r.daily||{}).map(([k,v])=>[k,+v||0]))}))}:null};
+}
+function use(d){
+  runners=d.runners.sort((a,b)=>b.total-a.total);
+  months=[...new Set(runners.flatMap(r=>Object.keys(r.monthly)))].sort((a,b)=>order(a)-order(b));
+  had=!!month;month=d.currentMonth;$('content').hidden=false;renderAll();
 }
 
-const API_URL   = 'https://script.google.com/macros/s/AKfycbzp0ayK3ojeL1gFXOi26OnrFApxXEM4uaGF412bneigGqog3h5EYwSbAAcwP_TJJLIJ/exec';
-const REFRESH   = 300; // seconds
-
-let state  = { runners:[], currentMonth:null, updatedAt:null };
-let charts = {};
-let lbSort = { key:'total', dir:-1 };
-let lbTeam = 'all', lbQ = '';
-let cdTimer, cdRemain = REFRESH;
-
-// ==================================================
-//  FETCH DATA  — single JSON endpoint (Apps Script Web App)
-// ==================================================
-async function fetchData(manual=false) {
-  if (manual) { cdRemain=REFRESH; document.getElementById('sync-btn').disabled=true; }
-  document.getElementById('loading').classList.remove('hide');
-  document.getElementById('loading-text').textContent='Syncing from Google Sheets...';
-  document.getElementById('error-banner').classList.remove('show');
-
-  try {
-    const resp = await fetch(API_URL + '?t=' + Date.now());
-    if (!resp.ok) throw new Error('HTTP ' + resp.status);
-    const data = await resp.json();
-    if (data.error) throw new Error(data.error);
-
-    state.runners      = data.runners || [];
-    state.nameMap      = data.nameMap || {};
-    state.currentMonth = (data.currentMonth && !data.currentMonth.error) ? data.currentMonth : null;
-    state.updatedAt    = new Date();
-    if (!state.runners.length) throw new Error('No runner data returned from API.');
-
-    document.getElementById('share-notice').classList.remove('show');
-    renderAll();
-    const dot=document.getElementById('sync-dot');
-    dot.style.background='var(--green)'; dot.classList.add('sync-blink');
-    const ts=fmtTime(state.updatedAt);
-    document.getElementById('sync-label').textContent=ts;
-    document.getElementById('last-updated').textContent='Synced '+ts;
-    document.getElementById('footer-updated').textContent='Last synced: '+ts;
-    if (state.currentMonth) document.getElementById('current-tab-label').textContent=state.currentMonth.tab;
-
-  } catch(err) {
-    console.error(err);
-    const isAccess = /Failed to fetch|NetworkError|HTTP/.test(err.message);
-    if (isAccess) document.getElementById('share-notice').classList.add('show');
-    const banner=document.getElementById('error-banner');
-    banner.textContent='⚠ '+err.message+(state.runners.length?' — showing cached data.':'');
-    banner.classList.add('show');
-    const dot=document.getElementById('sync-dot');
-    dot.style.background='var(--red)'; dot.classList.remove('sync-blink');
-    if (!state.runners.length) { document.getElementById('loading').classList.add('hide'); return; }
-    renderAll();
-  } finally {
-    document.getElementById('loading').classList.add('hide');
-    document.getElementById('sync-btn').disabled=false;
-  }
+// ── Loading data ─────────────────────────────────────────────────────────
+async function load(){
+  left=REFRESH;
+  if(window.SNAPSHOT){use(clean(window.SNAPSHOT));$('foot').textContent='Preview with a snapshot of the sheet. The live site refreshes every 5 minutes.';$('refresh').hidden=true;return}
+  const b=$('refresh');b.disabled=true;b.textContent='Refreshing';
+  try{
+    const r=await fetch(API_URL+'?t='+Date.now());
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const j=await r.json();if(j.error)throw new Error(j.error);
+    const d=clean(j);if(!d.runners.length)throw new Error('The sheet returned no runners');
+    try{localStorage.setItem('sso-run',JSON.stringify(d))}catch{}
+    use(d);$('notice').hidden=true;
+    $('foot').textContent='SSO Running Challenge. Live from Google Sheets, last updated '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})+'.';
+  }catch(e){
+    console.error(e);$('notice').hidden=false;
+    $('notice').textContent=`Could not refresh from Google Sheets (${e.message}). `+(runners.length?'Showing the last saved data.':'Check that the sheet is shared as "Anyone with the link", then refresh.');
+    if(!runners.length){$('title').textContent='No data yet';$('subtitle').textContent='The page will try again in 5 minutes.'}
+  }finally{b.disabled=false;b.textContent='Refresh'}
 }
+setInterval(()=>{if(window.SNAPSHOT)return;if(--left<=0)load();$('next').textContent=`Updates in ${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}`},1000);
+$('refresh').onclick=load;
 
+// ── Running figure (feet at 0,0, facing right) ───────────────────────────
+const figure=(shirt,limb='#fff')=>`<g class="fig" stroke="${limb}" stroke-width="4" fill="none">
+ <g class="ua b"><line x1="2" y1="-30" x2="2" y2="-22"/><g class="fa"><line x1="2" y1="-22" x2="2" y2="-14"/></g></g>
+ <g class="th b"><line x1="0" y1="-16" x2="0" y2="-7"/><g class="sh"><line x1="0" y1="-7" x2="0" y2="2"/></g></g>
+ <g class="th"><line x1="0" y1="-16" x2="0" y2="-7"/><g class="sh"><line x1="0" y1="-7" x2="0" y2="2"/></g></g>
+ <line x1="0" y1="-17" x2="2.5" y2="-29" stroke="${shirt}" stroke-width="10"/>
+ <circle cx="5" cy="-39" r="4.6" fill="${limb}" stroke="none"/>
+ <g class="ua"><line x1="2" y1="-30" x2="2" y2="-22"/><g class="fa"><line x1="2" y1="-22" x2="2" y2="-14"/></g></g></g>`;
 
-// ══════════════════════════════════════════════════
-//  COUNTDOWN
-// ══════════════════════════════════════════════════
-function startCountdown() {
-  if (cdTimer) clearInterval(cdTimer);
-  cdRemain=REFRESH;
-  cdTimer=setInterval(()=>{
-    cdRemain--;
-    if (cdRemain<=0){cdRemain=REFRESH;fetchData(false);}
-    const m=Math.floor(cdRemain/60), s=cdRemain%60;
-    document.getElementById('cd-text').textContent=m+':'+String(s).padStart(2,'0');
-    document.getElementById('cd-bar').style.width=(cdRemain/REFRESH*100)+'%';
-  },1000);
+// ── Track ────────────────────────────────────────────────────────────────
+const track=$('track');let G=null,day=0,stopReplay=null,lapStop=null;
+function geometry(){
+  const W=track.clientWidth||900,tall=W<620,H=tall?Math.round(W*1.35):Math.round(Math.min(500,Math.max(330,W*.4)));
+  const w=tall?H:W,h=tall?W:H,pad=4,Ro=h/2-pad,band=Ro*.58,x1=pad+Ro,x2=w-pad-Ro,cy=h/2,r0=Ro-band/2,S=x2-x1,C=Math.PI*r0,T=2*(S+C);
+  // t runs 0..1 anticlockwise from the finish line; r is the distance from the kerb centre
+  const pt=(t,r)=>{let d=(((t%1)+1)%1)*T,x,y,a;
+    if(d<C){a=Math.PI/2-d/r0;x=x2+Math.cos(a)*r;y=cy+Math.sin(a)*r}
+    else if((d-=C)<S){x=x2-d;y=cy-r}
+    else if((d-=S)<C){a=-Math.PI/2-d/r0;x=x1+Math.cos(a)*r;y=cy+Math.sin(a)*r}
+    else{x=x1+d-C;y=cy+r}
+    return tall?[y,w-x]:[x,y]};
+  return{W,H,tall,Ro,band,Ri:Ro-band,pt};
 }
-
-// ══════════════════════════════════════════════════
-//  VIEW SWITCHER
-// ══════════════════════════════════════════════════
-let _vtBusy=false;
-function showView(id,btn) {
-  const swap=()=>{
-    document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
-    document.querySelectorAll('.nav-tab').forEach(b=>{b.classList.remove('active');b.setAttribute('aria-selected','false');});
-    document.getElementById('view-'+id).classList.add('active');
-    btn.classList.add('active');
-    btn.setAttribute('aria-selected','true');
-  };
-  // View Transitions give a smooth cross-fade with no hand-written animation.
-  // Guard: starting one while another is in flight (or while the tab is hidden)
-  // throws InvalidStateError, so fall back to an instant swap in those cases.
-  if (document.startViewTransition && !_vtBusy && document.visibilityState==='visible') {
-    _vtBusy=true;
-    let t=null;
-    try { t=document.startViewTransition(swap); }
-    catch(e){ _vtBusy=false; swap(); }
-    if (t) t.finished.catch(()=>{}).finally(()=>{ _vtBusy=false; });
-  } else swap();
-  if (id==='performance'&&!charts.perf) buildPerfCharts();
-  if (id==='race') renderTeamRace();
+const loop=(r)=>'M'+Array.from({length:180},(_,i)=>G.pt(i/180,r).map(v=>v.toFixed(1)).join()).join('L')+'Z';
+const across=(t,a,b)=>{const p=G.pt(t,a),q=G.pt(t,b);return`x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}"`};
+function drawTrack(){
+  G=geometry();const{W,H,Ro,Ri,band,pt,tall}=G,n=month?.runners.length||0,lanes=Math.max(6,n);
+  G.r=i=>Ri+band*(n>1?(i+.5)/n:.5);
+  track.setAttribute('viewBox',`0 0 ${W} ${H}`);track.style.height=H+'px';
+  const stripes=Array.from({length:12},(_,i)=>i%2?'':`<rect x="${W/12*i}" width="${W/12}" height="${H}" fill="var(--grass-lit)"/>`).join('');
+  const marks=[.25,.5,.75].map(t=>{const p=pt(t,Ri-16);return`<line ${across(t,Ri,Ro)} stroke="#fff" stroke-opacity=".55" stroke-width="1.5"/><text data-q="${t}" x="${p[0]}" y="${p[1]+5}" text-anchor="middle" fill="#fff" font-size="13">${t*100}%</text>`}).join('');
+  const f=pt(0,Ri-16);
+  track.innerHTML=`<defs><clipPath id="inf"><path d="${loop(Ri)}"/></clipPath></defs>
+  <path d="${loop(Ro)}" fill="var(--tartan-deep)"/>
+  <g clip-path="url(#inf)"><rect width="${W}" height="${H}" fill="var(--grass)"/>${stripes}</g>
+  ${Array.from({length:lanes+1},(_,i)=>`<path d="${loop(Ri+band*i/lanes)}" fill="none" stroke="#fff" stroke-width="${i%lanes?1.2:3}" stroke-opacity="${i%lanes?.6:1}"/>`).join('')}
+  ${month?marks:''}
+  <line ${across(0,Ri,Ro)} stroke="#fff" stroke-width="12"/><line ${across(0,Ri,Ro)} stroke="var(--ink)" stroke-width="6" stroke-dasharray="6 6" transform="translate(${tall?'0 -3':'-3 0'})"/><line ${across(0,Ri,Ro)} stroke="var(--ink)" stroke-width="6" stroke-dasharray="6 6" stroke-dashoffset="6" transform="translate(${tall?'0 3':'3 0'})"/>
+  ${month?`<text x="${f[0]}" y="${f[1]+5}" text-anchor="${tall?'end':'middle'}" fill="#fff" font-size="13" font-weight="600">Finish</text>`:''}
+  <g id="pace"></g>
+  <g text-anchor="middle" fill="#fff" font-family="var(--head)" font-weight="600"><text id="big" x="${W/2}" y="${H/2+4}" font-size="${tall?34:44}"></text><text id="small" x="${W/2}" y="${H/2+30}" font-size="${tall?14:17}" font-weight="500"></text></g>
+  <g id="field"></g>`;
+  if(!month){track.querySelector('#field').innerHTML=`<g class="who run" id="lap">${`<g>${figure('var(--sso)')}</g>`}</g>`;return}
+  $('field').innerHTML=month.runners.map((r,i)=>{
+    const t=runners.find(x=>x.name===r.name)?.team;
+    return`<g class="who" tabindex="0" role="button" data-name="${esc(r.name)}" data-i="${i}"><circle r="26" cy="-18" fill="transparent"/><ellipse rx="11" ry="3.5" cy="3" fill="#000" fill-opacity=".28"/><g class="flip">${figure(col(t))}</g><g class="tag"></g></g>`}).join('');
+  setDay(day);
 }
-
-// ══════════════════════════════════════════════════
-//  RENDER ALL
-// ══════════════════════════════════════════════════
-function renderAll() {
-  document.getElementById('hero').style.display='';
-  document.getElementById('app-main').style.display='';
-  document.getElementById('app-footer').style.display='';
-  const r=state.runners;
-  const totalKm=r.reduce((s,x)=>s+x.total,0);
-  document.getElementById('pill-runners').textContent=r.length+' Runners';
-  document.getElementById('pill-km').textContent=totalKm.toLocaleString()+' Total KM';
-  const _n=new Date(),_dim=new Date(_n.getFullYear(),_n.getMonth()+1,0).getDate(),_dl=_dim-_n.getDate();
-  const _dlEl=document.getElementById('pill-daysleft');
-  if(_dlEl){_dlEl.style.display='';_dlEl.textContent=_dl+' days left in '+_n.toLocaleString('default',{month:'short'});_dlEl.className='hero-pill'+(_dl<=5?' gold':'');}
-  renderOverview(); renderLeaderboard(); renderCurrentMonth();
-  charts.perf=null; charts.race=null;
-}
-
-// ── OVERVIEW ──────────────────────────────────────
-function renderOverview() {
-  const r=state.runners;
-  const totalKm=r.reduce((s,x)=>s+x.total,0);
-  document.getElementById('s-km').textContent=totalKm.toLocaleString();
-  document.getElementById('s-km-note').textContent='≈ '+(totalKm/40075).toFixed(2)+'× around Earth';
-  document.getElementById('s-runners').textContent=r.length;
-
-  const allMonths=new Set();
-  r.forEach(x=>Object.keys(x.monthly||{}).forEach(m=>allMonths.add(m)));
-  document.getElementById('s-months').textContent=allMonths.size;
-  document.getElementById('s-period').textContent='Sep 2024 – Present';
-  const top=r[0];
-  document.getElementById('s-top').textContent=top?.name||'--';
-  document.getElementById('s-top-km').textContent=(top?.total||0).toLocaleString()+' KM total';
-
-  const teams={STREAM:0,SSO:0,CGC:0};
-  const tcnt={STREAM:0,SSO:0,CGC:0};
-  r.forEach(x=>{const t=(x.team||'').toUpperCase();if(teams[t]!==undefined){teams[t]+=x.total;tcnt[t]++;}});
-  const pColors=['#3b82f6','#7c3aed','#059669','#f59e0b','#ef4444','#0891b2','#d97706','#7e22ce','#0f766e','#dc2626'];
-  const tCls={STREAM:'ts',SSO:'tt',CGC:'tc'};
-  const top10=r.slice(0,10);
-  const maxR=top10[0]?.total||1;
-  document.getElementById('co-bars').innerHTML=top10.map((x,i)=>`
-    <div class="co-row">
-      <div class="co-dot" style="background:${pColors[i%pColors.length]}"></div>
-      <div style="font-size:12px;font-weight:700;width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:${pColors[i%pColors.length]}" title="${x.name}">${x.name}</div>
-      <div class="co-bg"><div class="co-fill" style="width:${Math.round(x.total/maxR*100)}%;background:${pColors[i%pColors.length]}"></div></div>
-      <div class="co-stat"><div class="co-km">${x.total.toLocaleString()} KM</div><div class="co-ppl ${tCls[x.team]||''}">${x.team}</div></div>
-    </div>`).join('');
-
-  document.getElementById('stat-avg').textContent=Math.round(totalKm/r.length);
-  document.getElementById('stat-avgmo').textContent=Math.round(totalKm/Math.max(allMonths.size,1));
-  document.getElementById('stat-top3').textContent=r.slice(0,3).reduce((s,x)=>s+x.total,0).toLocaleString();
-
-  if (charts.donut) charts.donut.destroy();
-  const top8=r.slice(0,8);
-  charts.donut=new Chart(document.getElementById('donutChart'),{
-    type:'doughnut',
-    data:{labels:top8.map(x=>x.name),datasets:[{data:top8.map(x=>x.total),backgroundColor:pColors.slice(0,top8.length),borderColor:'#fff',borderWidth:3,hoverOffset:7}]},
-    options:{responsive:true,maintainAspectRatio:false,cutout:'65%',
-      plugins:{legend:{display:false},
-        tooltip:{callbacks:{label:c=>` ${c.label}: ${c.parsed.toLocaleString()} KM (${Math.round(c.parsed/totalKm*100)}%)`}}}}
+const kmAt=(r,d)=>{const f=Math.floor(d);let s=0;for(let i=1;i<=f;i++)s+=r.daily[i]||0;s+=(r.daily[f+1]||0)*(d-f);return d>=month.today?r.km:s};
+function setDay(d){
+  if(!month||!G)return;const moving=d!==day;day=d;
+  const who=[...$('field').children];
+  month.runners.forEach((r,i)=>{
+    const km=kmAt(r,d),t=km/(r.min||100),R=G.r(i),p=G.pt(t,R),q=G.pt(t+.004,R),g=who[i],k=G.tall?.82:1.05;
+    g.setAttribute('transform',`translate(${p[0].toFixed(1)} ${p[1].toFixed(1)})`);
+    g.querySelector('.flip').setAttribute('transform',`scale(${q[0]<p[0]-.01?-k:k} ${k})`);
+    g.classList.toggle('run',moving&&stopReplay!==null&&(r.daily[Math.floor(d)+1]>0));
+    const pct=Math.round(t*100)+'%',txt=r.name+' '+pct,w=txt.length*7.4+18,edge=Math.min(0,G.W-p[0]-w/2)+Math.max(0,w/2-p[0]);
+    if(g.dataset.t!==txt+Math.round(edge)){g.dataset.t=txt+Math.round(edge);
+      g.querySelector('.tag').innerHTML=`<rect class="pill" x="${edge-w/2}" y="${-48*k-22}" width="${w}" height="22" rx="11" fill="#fff"/><text x="${edge}" y="${-48*k-6}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">${esc(txt)}</text>`}
+    g.querySelector('.tag').setAttribute('visibility',!d&&who.length>5?'hidden':'visible');   // names would pile up on the start line
+    g.setAttribute('aria-label',`${r.name}, ${n1(km)} of ${r.min} km`);
   });
-
-  if (top) {
-    document.getElementById('cumul-label').textContent=top.name;
-    document.getElementById('hm-label').textContent=top.name;
-    const mLbls=Object.keys(top.monthly||{});
-    const vals=mLbls.map(k=>top.monthly[k]);
-    const cumul=vals.reduce((acc,v,i)=>{acc.push((acc[i-1]||0)+v);return acc;},[]);
-    if (charts.cumul) charts.cumul.destroy();
-    charts.cumul=new Chart(document.getElementById('cumulChart'),{
-      type:'line',
-      data:{labels:mLbls,datasets:[{label:'Cumulative KM',data:cumul,borderColor:'#f59e0b',backgroundColor:'rgba(245,158,11,.08)',borderWidth:2.5,pointRadius:2,tension:0.4,fill:true}]},
-      options:{responsive:true,maintainAspectRatio:false,
-        plugins:{legend:{display:false},tooltip:{backgroundColor:'#0f172a',callbacks:{label:c=>` ${c.raw.toLocaleString()} KM`}}},
-        scales:{x:{grid:{display:false},ticks:{font:{size:9},maxRotation:45}},y:{grid:{color:'#f1f5f9'},ticks:{font:{size:10}}}}}
-    });
-    buildHeatmap(top);
-  }
-
-  const best=r.reduce((a,b)=>{const bm=Math.max(...Object.values(b.monthly||{}),0),am=Math.max(...Object.values(a.monthly||{}),0);return bm>am?b:a;},r[0]||{});
-  const bm=best?Object.entries(best.monthly||{}).reduce((a,b)=>b[1]>a[1]?b:a,['',0]):['',0];
-  const topT=Object.entries(teams).sort((a,b)=>b[1]-a[1])[0];
-  document.getElementById('highlights').innerHTML=`
-    <div class="hl hl-gold"><span class="hl-label">🔥 Single-Month Record</span><span class="hl-val">${bm[1]} KM — ${best?.name} (${bm[0]})</span></div>
-    <div class="hl hl-blue"><span class="hl-label">👑 Total Distance Leader</span><span class="hl-val">${top?.name} · ${(top?.total||0).toLocaleString()} KM</span></div>
-    <div class="hl hl-green"><span class="hl-label">🏢 Top Company</span><span class="hl-val">${topT?.[0]} · ${topT?.[1].toLocaleString()} KM</span></div>
-    <div class="hl hl-purple"><span class="hl-label">📅 Months Tracked</span><span class="hl-val">${allMonths.size} months · ${r.length} runners total</span></div>`;
-
-  // Feature 5: month comparison
-  const _sm=[...allMonths].sort(),_cm=_sm[_sm.length-1],_pm=_sm[_sm.length-2];
-  const _mcEl=document.getElementById('month-compare'),_mcLb=document.getElementById('mc-label');
-  if(_mcEl&&_cm&&_pm){
-    if(_mcLb)_mcLb.textContent=_pm+' → '+_cm;
-    const _rows=r.filter(x=>x.monthly?.[_cm]||x.monthly?.[_pm]).slice(0,12).map(x=>{
-      const c2=x.monthly?.[_cm]||0,p2=x.monthly?.[_pm]||0;
-      const d=p2>0?Math.round((c2-p2)/p2*100):null;
-      const cls=d===null?'mc-same':d>0?'mc-up':'mc-down';
-      const sign=d===null?'–':d>0?'+'+d+'%':d+'%';
-      return `<div class="mc-row"><span style="font-size:13px;font-weight:600;color:rgba(15,23,42,.85)">${x.name}</span><div style="display:flex;align-items:center;gap:10px"><span style="font-size:12px;color:rgba(15,23,42,.5)">${p2||"–"} → <strong style="color:#0f172a">${c2||"–"}</strong> KM</span><span class="mc-delta ${cls}">${sign}</span></div></div>`;
-    }).join('');
-    _mcEl.innerHTML=_rows||'<p style="color:var(--muted);font-size:12px;text-align:center;padding:16px">No comparison data</p>';
-  } else if(_mcEl){
-    _mcEl.innerHTML='<p style="color:var(--muted);font-size:12px;text-align:center;padding:16px">Need at least 2 months of data</p>';
-  }
+  const D=Math.min(Math.ceil(d),month.today),pt=d/month.days,l=G.pt(pt,G.Ri-34);
+  $('pace').innerHTML=d>0?`<line ${across(pt,G.Ri-8,G.Ro)} stroke="#fff" stroke-width="2.5" stroke-dasharray="7 5"/><text x="${l[0]}" y="${l[1]+5}" text-anchor="middle" fill="#fff" font-size="13" font-weight="600">Even pace</text>`:'';
+  for(const q of track.querySelectorAll('[data-q]'))q.setAttribute('visibility',d>0&&Math.abs(q.dataset.q-pt)<.07?'hidden':'visible');
+  $('big').textContent=D?'Day '+D:'Start';
+  $('small').textContent=`${n1(sum(month.runners.map(r=>kmAt(r,d))))} km together`;
+  $('day').value=Math.round(d);$('day').style.setProperty('--p',d/month.today*100+'%');$('dayout').textContent=`Day ${D}`;
+}
+function replay(){
+  if(stopReplay){stopReplay();endReplay();return}
+  const from=day>=month.today?0:day,to=month.today;$('play').textContent='Pause';stopReplay=()=>{};
+  const c=tween((to-from)*230,p=>setDay(from+(to-from)*p),endReplay);if(stopReplay)stopReplay=c;
+}
+function endReplay(){stopReplay=null;$('play').textContent='Replay';for(const g of $('field').children)g.classList.remove('run')}
+$('play').onclick=replay;
+$('day').oninput=e=>{stopReplay?.();endReplay();setDay(+e.target.value)};
+function warmUp(){                                    // one runner laps the track while data loads
+  let t0;const f=t=>{if(month||$('lap')===null)return;t0??=t;const q=(t-t0)/7000,p=G.pt(q,G.Ri+G.band/2),s=G.pt(q+.004,G.Ri+G.band/2);
+    $('lap').setAttribute('transform',`translate(${p})`);$('lap').firstElementChild.setAttribute('transform',`scale(${s[0]<p[0]?-1.2:1.2} 1.2)`);if(!calm.matches)requestAnimationFrame(f)};
+  requestAnimationFrame(f);
 }
 
-// ── LEADERBOARD ───────────────────────────────────
-function renderLeaderboard() {
-  const maxKm=Math.max(...state.runners.map(r=>r.total),1);
-  const tGrad={STREAM:'linear-gradient(90deg,#2563eb,#60a5fa)',SSO:'linear-gradient(90deg,#7c3aed,#a78bfa)',CGC:'linear-gradient(90deg,#059669,#34d399)'};
-  const tCls={STREAM:'ts',SSO:'tt',CGC:'tc'};
-  const tBg={STREAM:'#3b82f6',SSO:'#8b5cf6',CGC:'#10b981'};
-  // PB badge: find best runner in latest month
-  const _allMos=[...new Set(state.runners.flatMap(r=>Object.keys(r.monthly||{})))].sort();
-  const _latestMo=_allMos[_allMos.length-1];
-  let _pbRunner=null,_pbVal=0;
-  if(_latestMo) state.runners.forEach(r=>{const v=r.monthly?.[_latestMo]||0;if(v>_pbVal){_pbVal=v;_pbRunner=r.name;}});
-  const data=[...state.runners].filter(r=>{
-    const t=(r.team||'').toUpperCase();
-    return (lbTeam==='all'||t===lbTeam.toUpperCase())&&(!lbQ||r.name.toLowerCase().includes(lbQ.toLowerCase()));
-  }).sort((a,b)=>{
-    const kv={name:'name',total:'total',months:'months'};
-    const va=kv[lbSort.key]==='months'?Object.keys(a.monthly||{}).length:a[lbSort.key]||0;
-    const vb=kv[lbSort.key]==='months'?Object.keys(b.monthly||{}).length:b[lbSort.key]||0;
-    return lbSort.dir*(va>vb?1:-1);
+// ── This month ───────────────────────────────────────────────────────────
+const ICON={ok:'<path d="M2 8.5l4 4 8-9" stroke="currentColor" stroke-width="2.6" fill="none"/>',go:'<path d="M2 8h11M8 3l5 5-5 5" stroke="currentColor" stroke-width="2.4" fill="none"/>',low:'<path d="M8 1.5L15 14H1z" fill="currentColor"/>'};
+function status(r){
+  if(r.passed)return['Target reached','--good','ok'];
+  return r.pct>=month.today/month.days*100*ON_TRACK?['On track','--good','go']:['Behind pace','--bad','low'];
+}
+function renderMonth(){
+  $('ctl').hidden=!month;
+  if(!month){$('title').textContent='No runs logged this month yet';$('subtitle').textContent='The all-time results are below.';$('mtitle').textContent='This month';$('mlede').textContent='There is no data in the current month tab.';$('runners').innerHTML='';$('log').innerHTML='';return}
+  const rs=month.runners,rest=month.days-month.today,name=FULL[parse(month.tab)[1]]||month.tab,done=rs.filter(r=>r.passed),best=[...rs].sort((a,b)=>b.pct-a.pct)[0];
+  $('title').textContent=done.length?`${done.length} of ${rs.length} runners reached the ${name} target`:`${best.name} is closest to the ${name} finish line`;
+  $('subtitle').textContent=`One lap is each runner's own monthly target. ${done.length?'':`${best.name} has covered ${Math.round(best.pct)}% of ${best.min} km. `}${rest?rest+(rest===1?' day':' days')+' to go.':'It is the last day.'}`;
+  const st=rs.map(status),on=st.filter(s=>s[0]==='On track').length,low=st.filter(s=>s[2]==='low').length;
+  $('mtitle').textContent=`${name} so far`;
+  $('mlede').textContent=`${done.length} reached the target, ${on} on track, ${low} behind pace, ${rest} days left. The black mark on each bar is the even pace for day ${month.today}.`;
+  const top=Math.max(1,...rs.flatMap(r=>Object.values(r.daily)));
+  $('runners').innerHTML=rs.map((r,i)=>{
+    const[s,c,ic]=st[i],need=Math.max(0,r.min-r.km),t=runners.find(x=>x.name===r.name)?.team;
+    const idle=!r.passed&&month.today>=4&&[0,1,2,3].every(d=>!(r.daily[month.today-d]>0));
+    return`<article class="runner"><div><button class="name" type="button" data-name="${esc(r.name)}">${esc(r.name)}</button>
+      <div class="sub row" style="gap:4px 12px"><span class="row" style="gap:6px"><i class="dot" style="--c:${col(t)}"></i>${teamName(t)}</span>${r.champion?`<span>${esc(r.champion)}</span>`:''}</div>
+      <div class="chip" style="--c:var(${c})"><svg viewBox="0 0 16 16" aria-hidden="true">${ICON[ic]}</svg>${s}</div>${idle?` <span class="chip" style="--c:var(--bad)">· ไม่วิ่ง 4 วัน</span>`:''}</div>
+    <div><span class="num" style="font-size:30px">${n1(r.km)}</span> <span class="sub">of ${r.min} km</span>
+      <div class="meter" style="--c:var(${c});--w:${Math.min(100,r.pct)}%;--x:${month.today/month.days*100}%"><i data-grow></i><u></u></div>
+      <div class="sub">${r.passed?`${n1(r.km-r.min)} km over target`:rest?`Needs ${n1(need)} km, ${n1(need/rest)} km a day`:`${n1(need)} km short`}${r.time?`. Time ${esc(r.time)}`:''}</div></div>
+    <div class="days" style="--c:${col(t)}">${Array.from({length:month.days},(_,k)=>{const d=k+1,v=r.daily[d]||0;return`<div class="${v?'':'rest'}" data-tip="${esc(`${name} ${d}\n${v?n1(v)+' km':d>month.today?'Still to come':'No run'}`)}"><i data-rise style="${v?`height:${Math.max(3,v/top*68)}px`:''}"></i><span class="${k%2?'odd':''}">${k%5&&d!==1?'':d}</span></div>`}).join('')}</div></article>`}).join('');
+  $('log').innerHTML=`<table class="log"><tr><th>Runner</th>${Array.from({length:month.days},(_,i)=>`<th>${i+1}</th>`).join('')}</tr>${rs.map(r=>`<tr><td>${esc(r.name)}</td>${Array.from({length:month.days},(_,i)=>`<td>${r.daily[i+1]?n1(r.daily[i+1]):''}</td>`).join('')}</tr>`).join('')}</table>`;
+}
+
+// ── Totals ───────────────────────────────────────────────────────────────
+function renderTotals(){
+  const km=sum(runners.map(r=>r.total)),last=months.at(-1);
+  const f=[[km,`km in total, through ${label(last)}`,n0],[runners.length,'runners from 3 companies',n0],[months.length,'months of results',n0],[km/40075,'times around the Earth',v=>v.toFixed(2)]];
+  $('figs').innerHTML=f.map(x=>`<div><div class="num"></div><div class="sub">${x[1]}</div></div>`).join('');
+  const el=[...$('figs').querySelectorAll('.num')],put=p=>f.forEach((x,i)=>el[i].textContent=x[2](x[0]*p));
+  put(1);if(first)seen($('figs'),()=>tween(1300,p=>put(ease(p))));
+  const t=Object.keys(TEAMS).map(k=>[k,sum(runners.filter(r=>r.team===k).map(r=>r.total))]);
+  $('share').innerHTML=t.map(([k,v])=>`<i style="--c:${col(k)};--v:${v};${k==='STREAM'?'':'color:var(--ink)'}" data-tip="${teamName(k)}\n${n0(v)} km">${Math.round(v/km*100)}%</i>`).join('');
+  $('share').setAttribute('aria-label',t.map(([k,v])=>`${teamName(k)} ${n0(v)} km`).join(', '));
+  $('shareleg').innerHTML=t.map(([k,v])=>`<span><i class="dot" style="--c:${col(k)}"></i>${teamName(k)} ${n0(v)} km</span>`).join('');
+  $('teamleg').innerHTML=t.map(([k])=>`<span><i class="dot" style="--c:${col(k)}"></i>${teamName(k)}</span>`).join('');
+}
+
+// ── Bar chart race ───────────────────────────────────────────────────────
+let ri=0,single=false,rtimer=null;const laneEls=new Map(),shown=new Map();
+function raceAt(i){
+  const k=months[i];
+  return runners.filter(inTeam).map(r=>({r,v:single?r.monthly[k]||0:upTo(r,i)})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v);
+}
+function drawRace(){
+  const k=months[ri],all=raceAt(ri),list=all.slice(0,10),max=list[0]?.v||1,H=46;
+  $('bars').style.height=Math.max(1,Math.min(10,runners.filter(inTeam).length))*H+'px';
+  for(const[name,e]of laneEls)if(!list.some(x=>x.r.name===name)){e.style.opacity=0;e.style.translate=`0 ${10*H}px`;e.inert=true}
+  list.forEach(({r,v},i)=>{
+    let e=laneEls.get(r.name);
+    if(!e){e=document.createElement('button');e.type='button';e.className='lane';e.dataset.name=r.name;e.innerHTML=`<b>${esc(r.name)}</b><div><i></i><span class="num"></span></div>`;e.style.translate=`0 ${10*H}px`;e.style.opacity=0;e.style.setProperty('--w',0);$('bars').append(e);laneEls.set(r.name,e);e.offsetWidth}
+    e.inert=false;e.style.opacity=1;e.style.translate=`0 ${i*H}px`;e.style.setProperty('--w',v/max);e.style.setProperty('--c',col(r.team));
+    const from=shown.get(r.name)||0,out=e.querySelector('.num');shown.set(r.name,v);tween(550,p=>{if(shown.get(r.name)===v)out.textContent=n0(from+(v-from)*p)});
   });
-  document.getElementById('lb-body').innerHTML=data.map((r,i)=>{
-    const rank=i+1;
-    const rankEl=rank===1?'<span class="rb r1">🥇</span>':rank===2?'<span class="rb r2">🥈</span>':rank===3?'<span class="rb r3">🥉</span>':`<span class="rb rn">${rank}</span>`;
-    const months=Object.keys(r.monthly||{}).length;
-    const pct=Math.round(r.total/maxKm*100);
-    const t=(r.team||'OTHER').toUpperCase();
-    return `<tr class="${rank<=3?'top3':''}">
-      <td>${rankEl}</td>
-      <td><div class="rc"><div class="av" style="background:${tBg[t]||'#64748b'};cursor:pointer" onclick="showRunnerProfile(encodeURIComponent('${r.name}'))">${r.name.slice(0,2).toUpperCase()}</div>
-        <div><div class="rname" style="cursor:pointer" onclick="showRunnerProfile(encodeURIComponent('${r.name}'))">${r.name}${r.name===_pbRunner?'<span class="pb-badge" title="Best in '+_latestMo+'">&#128293; '+_latestMo+'</span>':''}</div><div class="rteam ${tCls[t]||''}">${t}</div></div></div></td>
-      <td><div class="barcell"><div class="barbg"><div class="barfill" style="width:${pct}%;background:${tGrad[t]||'#64748b'}"></div></div><div class="kmv">${r.total.toLocaleString()}</div></div></td>
-      <td class="r" style="font-weight:600">${months}</td>
-    </tr>`;
-  }).join('');
+  $('when').textContent=label(k);
+  const m=runners.filter(inTeam).map(r=>[r,r.monthly[k]||0]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]),tot=sum(m.map(x=>x[1]));
+  $('rstats').innerHTML=`<div><dt>Ran this month</dt><dd>${m.length} runners</dd></div><div><dt>Together</dt><dd>${n0(tot)} km</dd></div><div><dt>Average</dt><dd>${n0(tot/(m.length||1))} km</dd></div><div><dt>Longest</dt><dd>${m[0]?esc(m[0][0].name)+', '+n0(m[0][1])+' km':'None'}</dd></div>`;
+  $('rmonth').max=months.length-1;$('rmonth').value=ri;$('rmonth').style.setProperty('--p',ri/(months.length-1||1)*100+'%');$('rmonth').setAttribute('aria-valuetext',label(k));
+  $('racelede').textContent=single?'Distance in the selected month alone, top 10.':'Total distance built up month by month, top 10. Press play or drag to any month.';
 }
-function filterLB(q){lbQ=q;renderLeaderboard();}
-function teamFilter(t,el){lbTeam=t;document.querySelectorAll('.fp').forEach(p=>p.classList.remove('on'));el.classList.add('on');renderLeaderboard();}
-function sortLB(key){
-  if(lbSort.key===key)lbSort.dir*=-1;else{lbSort.key=key;lbSort.dir=-1;}
-  ['name','total','months'].forEach(k=>{const e=document.getElementById('sort-'+k);if(e)e.textContent=k===key?(lbSort.dir===-1?'↓':'↑'):'';});
-  renderLeaderboard();
+function stopRace(){clearInterval(rtimer);rtimer=null;$('rplay').textContent='Play'}
+function playRace(){
+  if(rtimer)return stopRace();
+  if(ri>=months.length-1)ri=0;$('rplay').textContent='Pause';drawRace();
+  rtimer=setInterval(()=>{ri++;drawRace();if(ri>=months.length-1)stopRace()},620);
 }
+$('rplay').onclick=playRace;
+$('rmonth').oninput=e=>{stopRace();ri=+e.target.value;drawRace()};
+$('mode').onclick=()=>{single=!single;$('mode').textContent=single?'Show running total':'Show single month';$('mode').setAttribute('aria-pressed',single);drawRace()};
 
-// ── PERFORMANCE ───────────────────────────────────
-function buildPerfCharts(){
-  const top5=state.runners.slice(0,5);
-  const seen=new Set(),allMonths=[];
-  top5.forEach(r=>Object.keys(r.monthly||{}).forEach(m=>{if(!seen.has(m)){seen.add(m);allMonths.push(m);}}));
-  const colors=['#3b82f6','#8b5cf6','#10b981','#f59e0b','#ef4444'];
-  const bgAlpha=['rgba(59,130,246,.07)','rgba(139,92,246,.05)','rgba(16,185,129,.05)','rgba(245,158,11,.05)','rgba(239,68,68,.05)'];
-  const datasets=top5.map((r,i)=>({
-    label:r.name,spanGaps:true,
-    data:allMonths.map(m=>r.monthly?.[m]||null),
-    borderColor:colors[i],backgroundColor:bgAlpha[i],
-    borderWidth:2,pointRadius:2.5,tension:0.4,fill:i===0,hidden:false
-  }));
-  if(charts.perf)charts.perf.destroy();
-  charts.perf=new Chart(document.getElementById('perfChart'),{
-    type:'line',data:{labels:allMonths,datasets},
-    options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
-      plugins:{legend:{position:'bottom',labels:{boxWidth:10,padding:14,font:{size:11}}},tooltip:{backgroundColor:'#0f172a',padding:10}},
-      scales:{x:{grid:{display:false},ticks:{font:{size:10},maxRotation:45}},
-        y:{grid:{color:'#f1f5f9'},ticks:{font:{size:10}},title:{display:true,text:'KM / Month',font:{size:10},color:'#64748b'}}}}
-  });
-  const allVals=state.runners.flatMap(r=>Object.values(r.monthly||{}));
-  const bins=[0,0,0,0,0];
-  allVals.forEach(v=>{if(v<60)bins[0]++;else if(v<80)bins[1]++;else if(v<100)bins[2]++;else if(v<120)bins[3]++;else bins[4]++;});
-  if(charts.dist)charts.dist.destroy();
-  charts.dist=new Chart(document.getElementById('distChart'),{
-    type:'bar',
-    data:{labels:['< 60 KM','60–80','80–100','100–120','120+ KM'],
-      datasets:[{label:'Sessions',data:bins,backgroundColor:['#fca5a5','#fcd34d','#86efac','#6ee7b7','#3b82f6'],borderRadius:6,borderSkipped:false}]},
-    options:{responsive:true,maintainAspectRatio:false,
-      plugins:{legend:{display:false},tooltip:{backgroundColor:'#0f172a'}},
-      scales:{x:{grid:{display:false},ticks:{font:{size:10}}},y:{grid:{color:'#f1f5f9'},ticks:{font:{size:10}}}}}
-  });
+// ── Leaderboard ──────────────────────────────────────────────────────────
+const active=r=>Object.values(r.monthly).filter(v=>v>0).length;
+function spark(r){const m=Math.max(1,...Object.values(r.monthly)),w=150/months.length;
+  return`<svg class="spark" viewBox="0 0 150 28" aria-hidden="true">${months.map((k,i)=>{const v=r.monthly[k]||0,h=v?Math.max(2,v/m*26):1;return`<rect x="${i*w}" y="${28-h}" width="${w-1.2}" height="${h}" fill="${v?col(r.team):'var(--line)'}"/>`}).join('')}</svg>`}
+function renderBoard(){
+  const list=runners.filter(inTeam),rank=new Map(list.map((r,i)=>[r.name,i+1])),top=list[0]?.total||1;
+  $('lblede').textContent=`Totals through ${label(months.at(-1))}. Select a runner to see the full history.`;
+  $('podium').innerHTML=[1,0,2].map(i=>{const r=list[i];return r?`<button type="button" data-name="${esc(r.name)}" aria-label="${esc(r.name)}, place ${i+1}"><svg viewBox="-22 -48 44 52" aria-hidden="true">${figure(col(r.team),'var(--ink)')}</svg><div class="step" data-rise style="--h:${[176,144,122][i]}px"><span class="num">${i+1}</span><b>${esc(r.name)}</b>${n0(r.total)} km</div></button>`:'<span></span>'}).join('');
+  const key={name:r=>r.name.toLowerCase(),total:r=>r.total,months:active}[sort.key];
+  const rows=list.filter(r=>r.name.toLowerCase().includes(query)).sort((a,b)=>{const x=key(a),y=key(b);return(x>y?1:x<y?-1:0)*sort.dir});
+  const body=$('lb'),old=new Map([...body.children].map(e=>[e.dataset.name,e.getBoundingClientRect().top]));
+  body.innerHTML=rows.map(r=>`<tr data-name="${esc(r.name)}"><td class="num" style="font-size:18px">${rank.get(r.name)}</td><td><button class="name" type="button">${esc(r.name)}</button><div class="sub row" style="gap:6px"><i class="dot" style="--c:${col(r.team)}"></i>${teamName(r.team)}</div></td><td class="opt"><div class="dist" data-grow style="--c:${col(r.team)};--w:${r.total/top*100}%"></div></td><td class="r"><b>${n0(r.total)}</b></td><td class="r opt">${active(r)}</td><td class="opt">${spark(r)}</td></tr>`).join('');
+  if(!calm.matches&&old.size)for(const e of body.children){const y=old.get(e.dataset.name),d=y===undefined?0:y-e.getBoundingClientRect().top;if(d)e.animate([{transform:`translateY(${d}px)`},{transform:'none'}],{duration:420,easing:'cubic-bezier(.3,.7,.3,1)'})}
+  $('none').hidden=rows.length>0;
+  for(const b of document.querySelectorAll('[data-sort]')){const on=b.dataset.sort===sort.key;b.parentElement.setAttribute('aria-sort',on?(sort.dir<0?'descending':'ascending'):'none');b.textContent=b.textContent.replace(/ [↑↓]$/,'')+(on?(sort.dir<0?' ↓':' ↑'):'')}
+}
+for(const b of document.querySelectorAll('[data-sort]'))b.onclick=()=>{const k=b.dataset.sort;sort=sort.key===k?{key:k,dir:-sort.dir}:{key:k,dir:k==='name'?1:-1};renderBoard()};
+$('q').oninput=e=>{query=e.target.value.trim().toLowerCase();renderBoard()};
+
+// ── Records ──────────────────────────────────────────────────────────────
+function renderRecords(){
+  let rec=['',0,''];for(const r of runners)for(const[k,v]of Object.entries(r.monthly))if(v>rec[1])rec=[r.name,v,k];
+  const by=months.map(k=>[k,sum(runners.map(r=>r.monthly[k]||0))]).sort((a,b)=>b[1]-a[1])[0];
+  let run=['',0];for(const r of runners){let c=0;for(const k of months){c=r.monthly[k]>0?c+1:0;if(c>run[1])run=[r.name,c]}}
+  const t=Object.keys(TEAMS).map(k=>[k,sum(runners.filter(r=>r.team===k).map(r=>r.total))]).sort((a,b)=>b[1]-a[1])[0];
+  $('recs').innerHTML=[['Longest single month',`${n0(rec[1])} km`,`${rec[0]}, ${label(rec[2])}`],['Biggest month together',`${n0(by[1])} km`,label(by[0])],['Most months in a row',`${run[1]} months`,run[0]],['Leading company',teamName(t[0]),`${n0(t[1])} km`]].map(x=>`<div><div class="sub">${x[0]}</div><div class="num">${esc(x[1])}</div><div>${esc(x[2])}</div></div>`).join('');
 }
 
-// ── HEATMAP ───────────────────────────────────────
-function buildHeatmap(runner){
-  const months=Object.keys(runner.monthly||{});
-  const vals=months.map(m=>runner.monthly[m]);
-  const maxV=Math.max(...vals,1);
-  const cells=months.map((m,i)=>{
-    const t=vals[i]/maxV;
-    const bg=t<0.35?`rgba(219,234,254,${0.6+t*1.4})`:t<0.65?`rgba(59,130,246,${0.55+t})`:`rgba(30,58,138,${0.8+t*0.2})`;
-    const txtCol=t<0.35?'rgba(15,23,42,.75)':'#fff';
-    return `<div style="aspect-ratio:1;border-radius:4px;background:${bg};display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:600;color:${txtCol}" title="${m}: ${vals[i]} KM">${vals[i]>=100?vals[i]:''}</div>`;
-  });
-  document.getElementById('heatmap').innerHTML=`<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:3px">${cells.join('')}</div>`;
+// ── Charts ───────────────────────────────────────────────────────────────
+function nice(m){const e=10**Math.floor(Math.log10(m||1)),s=[1,2,2.5,5,10].find(x=>x*e*4>=m)*e;return[0,1,2,3,4].map(i=>i*s).filter((v,i,a)=>i===0||a[i-1]<m)}
+function frame(svg,max,right=8){
+  const W=svg.clientWidth||600,H=+svg.getAttribute('height'),L=48,R=W-right,B=H-26,ys=nice(max),top=ys.at(-1),y=v=>B-(B-10)*v/top;
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  return{W,H,L,R,B,y,grid:ys.map(v=>`<line x1="${L}" x2="${R}" y1="${y(v)}" y2="${y(v)}" stroke="${v?'var(--line)':'#b9a7a1'}"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end">${n0(v)}</text>`).join('')};
+}
+const axis=(i,step)=>{const k=months[i],y=parse(k)[0];return tick(k)+(y&&(i<step||parse(months[i-step])[0]!==y)?' '+String(y).slice(2):'')};   // year shown where it changes
+const xticks=(x,B,step)=>months.map((k,i)=>i%step?'':`<text x="${x(i)}" y="${B+19}" text-anchor="middle">${axis(i,step)}</text>`).join('');
+function duel(anim){
+  const s=$('duel'),A=runners.find(r=>r.name===$('ra').value),B=runners.find(r=>r.name===$('rb').value);if(!A||!B)return;
+  const acc=r=>months.map((k,i)=>upTo(r,i)),a=acc(A),b=acc(B),f=frame(s,Math.max(a.at(-1),b.at(-1)),112),n=months.length,x=i=>f.L+12+(f.R-f.L-12)*i/(n-1||1);
+  const line=(v,c)=>`<path class="ln" d="M${v.map((q,i)=>x(i).toFixed(1)+','+f.y(q).toFixed(1)).join('L')}" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round" pathLength="1"/><circle cx="${x(n-1)}" cy="${f.y(v.at(-1))}" r="5" fill="${c}" stroke="#fff" stroke-width="2"/>`;
+  let ya=f.y(a.at(-1)),yb=f.y(b.at(-1));if(Math.abs(ya-yb)<36){const m=(ya+yb)/2,u=ya<=yb?-18:18;ya=m+u;yb=m-u}
+  const end=(r,v,y)=>`<text class="lab" x="${f.R+12}" y="${y}">${esc(r.name)}</text><text x="${f.R+12}" y="${y+16}">${n0(v.at(-1))} km</text>`;
+  s.innerHTML=f.grid+xticks(x,f.B,Math.ceil(n/((f.R-f.L)/56)))+line(b,'var(--ink)')+line(a,'var(--tartan)')+end(A,a,ya)+end(B,b,yb)+`<line class="cross" y1="10" y2="${f.B}" stroke="var(--sub)" visibility="hidden"/>`;
+  if(anim&&!calm.matches)for(const p of s.querySelectorAll('.ln')){p.style.strokeDasharray='1';p.animate([{strokeDashoffset:1},{strokeDashoffset:0}],{duration:1100,easing:'ease-out'}).onfinish=()=>p.style.strokeDasharray=''}
+  const g=a.at(-1)-b.at(-1);$('h2h').textContent=A===B?'Pick two different runners to compare.':`Total distance over time. ${g>=0?A.name:B.name} is ${n0(Math.abs(g))} km ahead.`;
+  s.setAttribute('aria-label',$('h2h').textContent);
+  const cr=s.querySelector('.cross');
+  s.onpointermove=e=>{const i=Math.max(0,Math.min(n-1,Math.round((e.clientX-s.getBoundingClientRect().left-f.L-12)/(f.R-f.L-12)*(n-1))));cr.setAttribute('x1',x(i));cr.setAttribute('x2',x(i));cr.setAttribute('visibility','visible');tip(e,`${label(months[i])}\n${n0(a[i])} km  ${A.name}\n${n0(b[i])} km  ${B.name}`)};
+  s.onpointerleave=()=>{cr.setAttribute('visibility','hidden');hide()};
+}
+function columns(svg,data,opt={}){                    // data: [{tick,parts:[[value,colour]],tip}]
+  const f=frame(svg,Math.max(...data.map(d=>sum(d.parts.map(p=>p[0]))))),n=data.length,bw=(f.R-f.L)/n,w=Math.min(24,bw-3),x=i=>f.L+bw*(i+.5);
+  svg.innerHTML=f.grid+data.map((d,i)=>{let y0=f.B;const ps=d.parts.filter(p=>p[0]>0);
+    return`<g data-tip="${esc(d.tip)}"><rect x="${x(i)-bw/2}" y="6" width="${bw}" height="${f.B-6}" fill="transparent"/><g data-rise style="transform-origin:0 ${f.B}px">${ps.map(([v,c],j)=>{const h=Math.max(1,f.B-f.y(v)-(j?2:0)),y=y0-h-(j?2:0);y0=y;const r=j===ps.length-1?Math.min(4,h):0;return`<path d="M${x(i)-w/2},${y+h}v${-(h-r)}q0,${-r} ${r},${-r}h${w-2*r}q${r},0 ${r},${r}v${h-r}z" fill="${c}"/>`}).join('')}</g>${opt.caps?`<text class="lab" x="${x(i)}" y="${y0-7}" text-anchor="middle">${n0(sum(d.parts.map(p=>p[0])))}</text>`:''}${i%(opt.step||1)?'':`<text x="${x(i)}" y="${f.B+19}" text-anchor="middle">${esc(d.tick)}</text>`}</g>`}).join('');
+}
+function renderCharts(){
+  const st=Math.ceil(months.length/($('stack').clientWidth/56));
+  columns($('stack'),months.map((k,i)=>{const p=Object.keys(TEAMS).map(t=>[sum(runners.filter(r=>r.team===t).map(r=>r.monthly[k]||0)),col(t),t]);return{tick:axis(i,st),parts:p,tip:`${label(k)}: ${n0(sum(p.map(q=>q[0])))} km\n`+p.map(q=>`${n0(q[0])} km  ${teamName(q[2])}`).join('\n')}}),{step:st});
+  const bins=[['Under 60',0,60],['60–79',60,80],['80–99',80,100],['100–119',100,120],['120+',120,1e9]],vals=runners.flatMap(r=>Object.values(r.monthly)).filter(v=>v>0);
+  columns($('hist'),bins.map(([t,a,b])=>{const c=vals.filter(v=>v>=a&&v<b).length;return{tick:t,parts:[[c,'var(--tartan)']],tip:`${t} km\n${c} runner-months`}}),{caps:true});
+  $('hist').setAttribute('aria-label',bins.map(([t,a,b])=>`${t} km: ${vals.filter(v=>v>=a&&v<b).length}`).join(', '));
+  duel(false);
+}
+function renderMoves(){
+  const[p,c]=months.slice(-2);if(!c)return;$('mvh').textContent=`${label(c)} against ${label(p)}`;
+  const l=runners.map(r=>[r,r.monthly[p]||0,r.monthly[c]||0]).filter(x=>x[1]||x[2]).sort((a,b)=>b[2]-a[2]||b[1]-a[1]);
+  $('moves').innerHTML=l.map(([r,a,b])=>{const d=a?Math.round((b-a)/a*100):null;return`<div><button class="name" style="font-size:17px" type="button" data-name="${esc(r.name)}">${esc(r.name)}</button><span class="sub">${n0(a)} to <b style="color:var(--ink)">${n0(b)}</b> km</span><span style="--c:var(${d===null||d===0?'--sub':d>0?'--good':'--bad'})">${d===null?'New':d>0?'▲ '+d+'%':d<0?'▼ '+-d+'%':'Same'}</span></div>`}).join('');
+}
+function renderHeat(){
+  const max=Math.max(...runners.flatMap(r=>Object.values(r.monthly)));
+  // one hue, light to dark
+  const mix=t=>{const a=[250,216,207],b=[120,30,16];return a.map((v,i)=>Math.round(v+(b[i]-v)*t))};
+  $('heat').innerHTML=`<thead><tr><th>Runner</th>${months.map(k=>`<th scope="col">${tick(k)}${parse(k)[0]?'<br>'+String(parse(k)[0]).slice(2):''}</th>`).join('')}</tr></thead><tbody>${runners.filter(inTeam).map(r=>`<tr><th scope="row"><button class="name" type="button" data-name="${esc(r.name)}">${esc(r.name)}</button></th>${months.map(k=>{const v=r.monthly[k];if(!v)return'<td></td>';const t=Math.sqrt(v/max);return`<td style="background:rgb(${mix(t)});color:${t>.6?'#fff':'var(--ink)'}" data-tip="${esc(`${r.name}, ${label(k)}\n${n0(v)} km`)}">${n0(v)}</td>`}).join('')}</tr>`).join('')}</tbody>`;
 }
 
-// ── CURRENT MONTH ─────────────────────────────────
-function renderCurrentMonth(){
-  const cm=state.currentMonth;
-  if(!cm||!cm.runners?.length){
-    document.getElementById('curr-sec').textContent='Current Month — No Data';
-    document.getElementById('curr-runners').innerHTML='<p style="color:var(--muted);font-size:13px;text-align:center;padding:20px">No runner data found for this month tab.<br>Make sure the tab is named e.g. <strong>July2026</strong></p>';
-    document.getElementById('curr-kpis').innerHTML='';
-    return;
-  }
-  const today=cm.today||new Date().getDate();
-  const days=cm.daysInMonth||30;
-  const daysLeft=days-today;
-  document.getElementById('curr-sec').textContent=cm.tab+' — Day '+today+' / '+days;
-  document.getElementById('current-tab-label').textContent=cm.tab;
-
-  const passed=cm.runners.filter(r=>r.passed).length;
-  const ontrack=cm.runners.filter(r=>!r.passed&&r.pct>=(today/days*100*0.85)).length;
-  const behind=cm.runners.filter(r=>!r.passed&&r.pct<(today/days*100*0.85)).length;
-  document.getElementById('curr-kpis').innerHTML=`
-    <div class="stat"><div class="bar" style="background:linear-gradient(90deg,#10b981,#34d399)"></div><div class="stat-icon">✅</div><div class="stat-val">${passed}</div><div class="stat-label">Passed target</div></div>
-    <div class="stat"><div class="bar" style="background:linear-gradient(90deg,#f59e0b,#fbbf24)"></div><div class="stat-icon">🔄</div><div class="stat-val">${ontrack}</div><div class="stat-label">On track</div></div>
-    <div class="stat"><div class="bar" style="background:linear-gradient(90deg,#ef4444,#fca5a5)"></div><div class="stat-icon">⚠️</div><div class="stat-val">${behind}</div><div class="stat-label">Need to catch up</div></div>
-    <div class="stat"><div class="bar" style="background:linear-gradient(90deg,#0891b2,#67e8f9)"></div><div class="stat-icon">⏳</div><div class="stat-val">${daysLeft}</div><div class="stat-label">Days remaining</div></div>`;
-
-  // Server (Apps Script) already resolves display names — passthrough.
-  const getDisplayName = (runner) => runner || '';
-
-  const avC=['#2563eb','#0891b2','#7c3aed','#059669','#d97706','#dc2626','#0f766e','#7e22ce'];
-  document.getElementById('curr-runners').innerHTML=cm.runners.map((r,i)=>{
-    const dn=getDisplayName(r.runner,r.km);
-    const pct=r.pct||0;
-    const isP=r.passed,isO=!isP&&pct>=(today/days*100*0.85);
-    const cc=isP?'chip-pass':isO?'chip-on':'chip-warn';
-    const ct=isP?'✅ Complete':isO?'🔄 On Track':'⚠ Behind';
-    const bg=isP?'linear-gradient(90deg,#10b981,#34d399)':isO?'linear-gradient(90deg,#f59e0b,#fbbf24)':'linear-gradient(90deg,#ef4444,#fca5a5)';
-    const pc=isP?'var(--green)':isO?'var(--gold)':'var(--red)';
-    const needed=Math.max(0,r.minKm-r.km);
-    const note=isP?'+'+( r.km-r.minKm).toFixed(1)+' KM over 🎉':daysLeft>0?'Need '+needed.toFixed(1)+' KM in '+daysLeft+' days':'Month ended';
-    // Check inactive last 4 days (not passed, today>=4, no km in day today-3..today)
-    const inactive4=!isP&&today>=4&&[0,1,2,3].every(d=>!(r.daily?.[today-d]>0));
-    const inactiveBadge=inactive4?`<span style="background:rgba(239,68,68,.15);border:1px solid rgba(239,68,68,.45);color:#fca5a5;font-size:12px;font-weight:700;padding:3px 10px;border-radius:7px;flex-shrink:0;letter-spacing:.2px">💤 ไม่วิ่ง 4 วัน</span>`:'';
-    const dailyBars='';
-    return `<div style="display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid rgba(15,23,42,.07)">
-      <div style="width:44px;height:44px;border-radius:50%;background:${avC[i%avC.length]};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#fff;flex-shrink:0">${dn.slice(0,2).toUpperCase()}</div>
-      <div style="flex:1;min-width:0">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
-          <div style="font-size:13px;font-weight:600;color:rgba(15,23,42,.9);overflow:hidden;text-overflow:ellipsis">${dn}</div>
-          <span class="chip ${cc}" style="flex-shrink:0">${ct}</span>${inactiveBadge}
-        </div>
-        <div style="display:flex;align-items:center;gap:8px">
-          <div style="flex:1;height:8px;background:rgba(15,23,42,.08);border-radius:4px;overflow:hidden">
-            <div style="width:${Math.min(pct,100)}%;height:100%;background:${bg};border-radius:4px;transition:width .4s"></div>
-          </div>
-          <span style="font-size:12px;font-weight:600;color:${pc};white-space:nowrap">${pct.toFixed(1)}%</span>
-        </div>
-        <div style="font-size:12px;color:#64748b;margin-top:3px">${r.km.toFixed(1)} / ${r.minKm} KM &middot; ${note}</div>
-      </div>
-      ${dailyBars?`<div style="display:flex;align-items:flex-end;gap:1px;height:32px;width:60px;flex-shrink:0">${dailyBars}</div>`:''}
-    </div>`;
-  }).join('');
-
-  // Radar chart -- completion %
-  const rData=cm.runners.filter(r=>r.minKm>0).slice(0,8);
-  if(rData.length){
-    if(charts.radar)charts.radar.destroy();
-    charts.radar=new Chart(document.getElementById('radarChart'),{
-      type:'radar',
-      data:{
-        labels:rData.map(r=>getDisplayName(r.runner,r.km).split(' ')[0]),
-        datasets:[{label:'Completion %',data:rData.map(r=>Math.min(r.pct||0,120)),
-          backgroundColor:'rgba(59,130,246,0.12)',borderColor:'#3b82f6',borderWidth:2,
-          pointBackgroundColor:'#3b82f6',pointRadius:3}]
-      },
-      options:{responsive:true,maintainAspectRatio:false,
-        plugins:{legend:{display:false},tooltip:{callbacks:{label:function(c){return ' '+c.raw.toFixed(1)+'%';}}}},
-        scales:{r:{min:0,max:120,ticks:{font:{size:9},stepSize:30},
-          grid:{color:'rgba(148,163,184,.3)'},
-          pointLabels:{font:{size:10}}}}}
-    });
-  }
-
-  // Pace table
-  const paceR=cm.runners.filter(r=>!r.passed&&r.minKm>0&&daysLeft>0)
-    .map(r=>({name:getDisplayName(r.runner,r.km),remaining:+(r.minKm-r.km).toFixed(1),dailyNeeded:+((r.minKm-r.km)/daysLeft).toFixed(2)}))
-    .sort((a,b)=>a.dailyNeeded-b.dailyNeeded);
-  document.getElementById('pace-table').innerHTML=paceR.length?
-    `<table style="width:100%;font-size:11px;border-collapse:collapse">
-      <tr style="color:#64748b;text-align:left"><th style="padding:4px 6px">Runner</th><th style="padding:4px 6px;text-align:right">Remaining</th><th style="padding:4px 6px;text-align:right">KM/day</th></tr>
-      ${paceR.map(r=>`<tr style="border-top:1px solid #f1f5f9"><td style="padding:4px 6px;font-weight:500">${r.name}</td><td style="padding:4px 6px;text-align:right;color:#64748b">${r.remaining} KM</td><td style="padding:4px 6px;text-align:right;font-weight:600;color:${r.dailyNeeded>10?'var(--red)':r.dailyNeeded>7?'var(--gold)':'var(--green)'}">${r.dailyNeeded}</td></tr>`).join('')}
-    </table>`
-    :'<p style="color:var(--muted);font-size:12px;text-align:center;padding:16px">All runners on track! 🎉</p>';
-
-  renderDailyLog(cm, today, days);
+// ── Profile ──────────────────────────────────────────────────────────────
+function profile(name){
+  const r=runners.find(x=>x.name===name);if(!r)return;
+  const ks=months.filter(k=>r.monthly[k]>0),best=ks.reduce((a,k)=>r.monthly[k]>(r.monthly[a]||0)?k:a,ks[0]),i=runners.indexOf(r),d=$('profile');
+  d.innerHTML=`<div class="dh"><svg viewBox="-22 -48 44 52" width="54" height="64" class="run" aria-hidden="true">${figure(col(r.team))}</svg><div><h2 id="pname">${esc(r.name)}</h2>${teamName(r.team)}, place ${i+1} of ${runners.length}</div><button class="x" type="button" data-close aria-label="Close">✕</button></div>
+  <div class="db"><div class="figs"><div><div class="num">${n0(r.total)}</div><div class="sub">km in total</div></div><div><div class="num">${best?n0(r.monthly[best]):0}</div><div class="sub">best month, ${best?label(best):''}</div></div><div><div class="num">${n0(sum(ks.map(k=>r.monthly[k]))/(ks.length||1))}</div><div class="sub">average km a month</div></div><div><div class="num">${ks.length}</div><div class="sub">months active</div></div></div>
+  <h3>Kilometres each month</h3><svg class="plot" id="pchart" height="220" role="img" aria-label="${esc(ks.map(k=>label(k)+' '+n0(r.monthly[k])).join(', '))}"></svg>
+  <div class="row" style="justify-content:space-between;margin-top:16px"><button class="btn" type="button" data-go="${i-1}" ${i?'':'disabled'}>Previous</button><button class="btn" type="button" data-vs="${esc(r.name)}">Compare</button><button class="btn" type="button" data-go="${i+1}" ${i<runners.length-1?'':'disabled'}>Next</button></div></div>`;
+  if(!d.open)d.showModal();
+  const st=Math.ceil(months.length/($('pchart').clientWidth/56));
+  columns($('pchart'),months.map((k,i)=>({tick:axis(i,st),parts:[[r.monthly[k]||0,col(r.team)]],tip:`${label(k)}\n${n0(r.monthly[k]||0)} km`})),{step:st});
+  rise(d);
 }
+$('profile').onclick=e=>{
+  const g=e.target.closest('[data-go]'),v=e.target.closest('[data-vs]');
+  if(g)profile(runners[+g.dataset.go].name);
+  if(v){$('profile').close();$('ra').value=v.dataset.vs;if($('rb').value===v.dataset.vs)$('rb').value=runners.find(r=>r.name!==v.dataset.vs).name;$('trends').scrollIntoView();duel(true)}
+};
+for(const d of document.querySelectorAll('dialog'))d.addEventListener('click',e=>{   // backdrop click, for browsers without closedby
+  if(e.target.closest('[data-close]'))return d.close();
+  if(e.target===d&&!('closedBy'in HTMLDialogElement.prototype)){const b=d.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)d.close()}});
 
-// ── DAILY LOG (per-runner × per-day grid, like the source sheet) ──
-function renderDailyLog(cm, today, days){
-  const el=document.getElementById('daily-log');
-  const tagEl=document.getElementById('daily-log-tag');
-  if(!el) return;
-  if(!cm.runners?.length){ el.innerHTML=''; return; }
-  if(tagEl) tagEl.textContent=cm.tab;
+// ── Share image, drawn on a canvas so nothing else has to load ───────────
+$('poster').onclick=async()=>{
+  await document.fonts?.ready;
+  const list=runners.filter(inTeam).slice(0,10),c=document.createElement('canvas'),x=c.getContext('2d');c.width=1080;c.height=1350;
+  x.fillStyle=css('--tartan');x.fillRect(0,0,1080,1350);x.strokeStyle='rgba(255,255,255,.35)';x.lineWidth=3;
+  for(let i=0;i<5;i++){x.beginPath();x.arc(1080,0,190+i*44,0,7);x.stroke()}
+  const H=css('--head');x.fillStyle='#fff';x.font=`600 62px ${H}`;x.fillText('SSO Running',64,120);x.fillText('Challenge',64,190);
+  x.font=`500 30px ${H}`;x.fillText(`${team==='all'?'All-time top 10':teamName(team)+' top 10'}, through ${label(months.at(-1))}`,64,246);
+  list.forEach((r,i)=>{const y=330+i*98;x.fillStyle='#fff';x.textAlign='left';x.font=`600 44px ${H}`;x.fillText(i+1,64,y+34);x.font=`600 34px ${H}`;x.fillText(r.name,140,y+16);
+    x.fillStyle='rgba(255,255,255,.25)';x.fillRect(140,y+32,680,14);x.fillStyle=css(TEAMS[r.team]?.[1]||'--other');x.fillRect(140,y+32,680*r.total/list[0].total,14);
+    x.fillStyle='#fff';x.textAlign='right';x.font=`600 36px ${H}`;x.fillText(n0(r.total)+' km',1016,y+40)});
+  const u=c.toDataURL('image/png'),d=$('share-dlg');
+  d.innerHTML=`<div class="dh"><div><h2>Share the leaderboard</h2></div><button class="x" type="button" data-close aria-label="Close">✕</button></div><div class="db" style="text-align:center"><img alt="Leaderboard top 10" src="${u}" style="max-width:100%;max-height:62dvh;border-radius:8px"><div style="margin-top:16px">${window.SNAPSHOT?'<span class="sub">Saving the image works on the live site.</span>':`<a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" download="sso-leaderboard.png" href="${u}">Save image</a>`}</div></div>`;
+  d.showModal();
+};
 
-  const MI={Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,July:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
-  const mt=(cm.tab||'').match(/^([A-Za-z]+)(\d{4})$/);
-  const now=new Date();
-  const yr=mt?+mt[2]:now.getFullYear();
-  const mo=mt?(MI[mt[1]]!==undefined?MI[mt[1]]:now.getMonth()):now.getMonth();
-  const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-
-  let maxKm=0;
-  cm.runners.forEach(r=>Object.keys(r.daily||{}).forEach(k=>{const v=r.daily[k];if(v>maxKm)maxKm=v;}));
-  maxKm=maxKm||1;
-
-  const nameTh='position:sticky;left:0;z-index:2;background:#fff;text-align:left;padding:7px 10px;font-size:11px;font-weight:700;color:rgba(15,23,42,.55);border-bottom:1px solid rgba(15,23,42,.08);box-shadow:1px 0 0 rgba(15,23,42,.06)';
-  const dayTh=(bg,bd)=>`text-align:center;padding:5px 0;min-width:34px;font-size:10px;font-weight:700;color:rgba(15,23,42,.5);border-bottom:1px solid rgba(15,23,42,.08);${bg}${bd}`;
-
-  // header rows: day-of-week + day number
-  let dowRow='<th style="'+nameTh+'">Runner</th>';
-  let numRow='<th style="'+nameTh+';font-weight:600"></th>';
-  for(let d=1;d<=days;d++){
-    const dow=DOW[new Date(yr,mo,d).getDay()];
-    const wknd=(dow==='Sat'||dow==='Sun');
-    const isToday=d===today;
-    const bg=isToday?'background:rgba(59,130,246,.12);':wknd?'background:rgba(15,23,42,.03);':'';
-    const bd=isToday?'border-left:2px solid #3b82f6;border-right:2px solid #3b82f6;':'';
-    dowRow+=`<th style="${dayTh(bg,bd)};color:${wknd?'rgba(239,68,68,.6)':'rgba(15,23,42,.4)'}">${dow}</th>`;
-    numRow+=`<th style="${dayTh(bg,bd)}${isToday?'color:#1d4ed8':''}">${String(d).padStart(2,'0')}</th>`;
-  }
-
-  const rows=cm.runners.map((r)=>{
-    let tds=`<td style="position:sticky;left:0;z-index:1;background:#fff;text-align:left;padding:7px 10px;font-size:12px;font-weight:600;color:rgba(15,23,42,.9);white-space:nowrap;border-bottom:1px solid rgba(15,23,42,.05);box-shadow:1px 0 0 rgba(15,23,42,.06)">${r.runner}</td>`;
-    for(let d=1;d<=days;d++){
-      const v=r.daily?.[d];
-      const isToday=d===today;
-      const future=d>today;
-      let bg='',tx='rgba(15,23,42,.3)',val='';
-      if(v&&v>0){
-        const t=Math.min(v/maxKm,1);
-        bg=`background:rgba(16,185,129,${(0.14+t*0.55).toFixed(2)});`;
-        tx=t>0.55?'#064e3b':'#047857';
-        val=(+v).toFixed(1);
-      } else if(!future){
-        val='·';                       // past rest day
-        tx='rgba(15,23,42,.2)';
-      }
-      const bd=isToday?'border-left:2px solid #3b82f6;border-right:2px solid #3b82f6;':'';
-      tds+=`<td style="text-align:center;padding:6px 0;min-width:34px;font-size:10px;font-weight:600;color:${tx};${bg}${bd}border-bottom:1px solid rgba(15,23,42,.05)" title="Day ${d}${v?': '+val+' KM':''}">${val}</td>`;
-    }
-    return `<tr>${tds}</tr>`;
-  }).join('');
-
-  el.innerHTML=`<table style="border-collapse:collapse;width:100%">
-    <thead><tr>${dowRow}</tr><tr>${numRow}</tr></thead>
-    <tbody>${rows}</tbody></table>`;
+// ── Tooltip, motion on arrival, wiring ───────────────────────────────────
+function tip(e,t){const b=$('tip');b.textContent=t;b.classList.add('on');const w=b.offsetWidth,h=b.offsetHeight;b.style.left=Math.max(8,Math.min(innerWidth-w-8,e.clientX+14))+'px';b.style.top=(e.clientY-h-14<8?e.clientY+18:e.clientY-h-14)+'px'}
+const hide=()=>$('tip').classList.remove('on');
+const topTip=()=>{const d=document.querySelector('dialog[open]');(d||document.body).append($('tip'))};
+document.addEventListener('pointermove',e=>{const t=e.target.closest?.('[data-tip]');if(t){topTip();tip(e,t.dataset.tip)}else if(!e.target.closest?.('#duel'))hide()});
+document.addEventListener('pointerdown',e=>{const t=e.target.closest?.('[data-tip]');if(t){topTip();tip(e,t.dataset.tip)}});
+addEventListener('scroll',hide,{passive:true});
+const watch=new Map(),io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){io.unobserve(e.target);watch.get(e.target)?.();watch.delete(e.target)}}),{threshold:.2});
+function seen(el,fn){watch.set(el,fn);io.observe(el)}
+function rise(root){
+  if(calm.matches)return;
+  root.querySelectorAll('[data-rise]').forEach((e,i)=>{if(!(e instanceof SVGElement))e.style.transformOrigin='bottom';e.animate([{transform:'scaleY(0)'},{transform:'none'}],{duration:600,delay:Math.min(i*16,500),easing:'cubic-bezier(.2,.8,.3,1)',fill:'backwards'})});
+  root.querySelectorAll('[data-grow]').forEach((e,i)=>e.animate([{width:0},{}],{duration:800,delay:Math.min(i*30,400),easing:'cubic-bezier(.2,.8,.3,1)',fill:'backwards'}));
 }
-
-// =================================================
-//  HELPERS
-// =================================================
-function fmtTime(d){
-  if(!d) return '--';
-  return d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+document.addEventListener('click',e=>{const t=e.target.closest('[data-name]');if(t)profile(t.dataset.name)});
+track.addEventListener('keydown',e=>{const t=e.target.closest('.who');if(t&&(e.key==='Enter'||e.key===' ')){e.preventDefault();profile(t.dataset.name)}});
+for(const h of document.querySelectorAll('[data-teams]')){
+  h.innerHTML=[['all','All'],...Object.entries(TEAMS).map(([k,v])=>[k,v[0]])].map(([k,t])=>`<button type="button" data-team="${k}" aria-pressed="${k==='all'}">${k==='all'?'':`<i class="dot" style="--c:${col(k)}"></i>`}${t}</button>`).join('');
+  h.onclick=e=>{const b=e.target.closest('[data-team]');if(!b)return;team=b.dataset.team;document.querySelectorAll('[data-team]').forEach(q=>q.setAttribute('aria-pressed',q.dataset.team===team));drawRace();renderBoard();renderHeat()};
 }
+$('ra').onchange=$('rb').onchange=()=>duel(true);
+const spy=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)document.querySelectorAll('.links a').forEach(a=>a.hash==='#'+e.target.id?a.setAttribute('aria-current','true'):a.removeAttribute('aria-current'))}),{rootMargin:'-30% 0px -65%'});
+for(const id of['top','month','race','leaderboard','trends'])spy.observe($(id));
 
-
-// ══════════════════════════════════════════════════
-//  RUNNER PROFILE MODAL  (Feature 7)
-// ══════════════════════════════════════════════════
-function showRunnerProfile(encodedName) {
-  const name=decodeURIComponent(encodedName);
-  const r=state.runners.find(x=>x.name===name);
-  if(!r) return;
-  const tBg={STREAM:'#3b82f6',SSO:'#8b5cf6',CGC:'#10b981'};
-  const t=(r.team||'OTHER').toUpperCase();
-  const _MO_P={S0:0,Jan:1,Feb:2,Mar:3,Apr:4,May:5,Jun:6,Jul:7,July:7,Aug:8,Sep:9,Oct:10,Nov:11,Dec:12};
-  const _moValP=(s)=>{const mv=s.match(/^([A-Za-z]+)(\d+)$/);if(!mv)return 0;const yr=+mv[2]+(+mv[2]<50?2000:1900);return yr*100+(_MO_P[mv[1]]||0);};
-  const months=Object.keys(r.monthly||{}).sort((a,b)=>_moValP(a)-_moValP(b));
-  const vals=months.map(m=>r.monthly[m]);
-  const best=vals.length?Math.max(...vals):0;
-  const avg=vals.length?Math.round(vals.reduce((s,v)=>s+v,0)/vals.length):0;
-  const cumul=vals.reduce((acc,v,i)=>{acc.push((acc[i-1]||0)+v);return acc;},[]);
-  const col=tBg[t]||'#64748b';
-  document.getElementById('profile-header').innerHTML=`
-    <div style="display:flex;align-items:center;gap:16px;margin-bottom:4px">
-      <div style="width:56px;height:56px;border-radius:16px;background:${col};display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:900;color:#fff;flex-shrink:0">${name.slice(0,2).toUpperCase()}</div>
-      <div style="flex:1">
-        <h2 id="profile-dialog-title" style="font-size:22px;font-weight:900;color:#0f172a;letter-spacing:-.5px;margin:0">${name}</h2>
-        <div style="font-size:13px;font-weight:600;color:${col};margin-top:3px">${t} &middot; ${months.length} months active</div>
-      </div>
-      <div style="text-align:right">
-        <div style="font-size:28px;font-weight:900;color:#0f172a;letter-spacing:-1px">${r.total.toLocaleString()}</div>
-        <div style="font-size:11px;color:rgba(15,23,42,.5)">Total KM</div>
-      </div>
-    </div>`;
-  document.getElementById('profile-stats').innerHTML=`
-    <div style="background:rgba(15,23,42,.03);border-radius:12px;padding:14px;border:1px solid rgba(15,23,42,.08);text-align:center"><div style="font-size:22px;font-weight:800;color:#0f172a">${best}</div><div style="font-size:10px;color:rgba(15,23,42,.5);margin-top:4px">Best Month</div></div>
-    <div style="background:rgba(15,23,42,.03);border-radius:12px;padding:14px;border:1px solid rgba(15,23,42,.08);text-align:center"><div style="font-size:22px;font-weight:800;color:#0f172a">${avg}</div><div style="font-size:10px;color:rgba(15,23,42,.5);margin-top:4px">Avg / Month</div></div>
-    <div style="background:rgba(15,23,42,.03);border-radius:12px;padding:14px;border:1px solid rgba(15,23,42,.08);text-align:center"><div style="font-size:22px;font-weight:800;color:#0f172a">${months.length}</div><div style="font-size:10px;color:rgba(15,23,42,.5);margin-top:4px">Months Active</div></div>`;
-  document.getElementById('profile-months').innerHTML=months.map((m,i)=>`
-    <div style="background:rgba(15,23,42,.03);border-radius:8px;padding:6px 10px;border:1px solid rgba(15,23,42,.08)">
-      <div style="color:rgba(15,23,42,.45);font-size:9px">${m}</div>
-      <div style="font-weight:700;color:#0f172a;font-size:12px">${vals[i]} KM</div>
-    </div>`).join('');
-  if(charts.profile) charts.profile.destroy();
-  charts.profile=new Chart(document.getElementById('profileChart'),{
-    type:'bar',
-    data:{labels:months,datasets:[
-      {label:'Monthly KM',data:vals,backgroundColor:col+'55',borderColor:col,borderWidth:2,borderRadius:4},
-      {label:'Cumulative',data:cumul,type:'line',borderColor:'#f59e0b',backgroundColor:'transparent',borderWidth:2,pointRadius:2,tension:0.4,yAxisID:'y2'}
-    ]},
-    options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
-      plugins:{legend:{display:true,position:'top',labels:{boxWidth:10,font:{size:10}}},tooltip:{backgroundColor:'#0f172a'}},
-      scales:{x:{grid:{display:false},ticks:{font:{size:9},maxRotation:45}},
-        y:{grid:{color:'rgba(15,23,42,.06)'},ticks:{font:{size:10}}},
-        y2:{position:'right',grid:{display:false},ticks:{font:{size:10}}}}}
-  });
-  const dlg=document.getElementById('profile-modal');
-  // showModal() gives us focus trapping, Esc-to-close and top-layer stacking
-  // for free — none of which the old <div> overlay had.
-  if (typeof dlg.showModal === 'function') { if(!dlg.open) dlg.showModal(); }
-  else { dlg.setAttribute('open',''); }          // very old browsers
-}
-function closeProfile(){
-  const dlg=document.getElementById('profile-modal');
-  if (typeof dlg.close === 'function') dlg.close();
-  else dlg.removeAttribute('open');
-}
-
-// Light-dismiss fallback for browsers without <dialog closedby> (e.g. Safari).
-function initProfileDialog(){
-  const dlg=document.getElementById('profile-modal');
-  if(!dlg) return;
-  if (!('closedBy' in HTMLDialogElement.prototype)) {
-    dlg.addEventListener('click',(event)=>{
-      if (event.target !== dlg) return;           // clicks inside content bubble from children
-      const rect = dlg.getBoundingClientRect();
-      const insideContent =
-        rect.top <= event.clientY && event.clientY <= rect.top + rect.height &&
-        rect.left <= event.clientX && event.clientX <= rect.left + rect.width;
-      if (insideContent) return;
-      dlg.close();
-    });
+function renderAll(){
+  if(first)ri=months.length-1;else ri=Math.min(ri,months.length-1);
+  const a=$('ra').value,b=$('rb').value,o=runners.map(r=>`<option>${esc(r.name)}</option>`).join('');$('ra').innerHTML=$('rb').innerHTML=o;
+  $('ra').value=runners.some(r=>r.name===a)&&a?a:runners[0].name;$('rb').value=!first&&runners.some(r=>r.name===b)?b:(runners[1]||runners[0]).name;
+  stopReplay?.();if(stopReplay)endReplay();
+  renderMonth();if(month){$('day').max=month.today;day=first||!had||day>month.today?month.today:day}
+  drawTrack();renderTotals();drawRace();renderBoard();renderRecords();renderMoves();renderHeat();renderCharts();
+  if(first){first=false;
+    if(month&&!calm.matches){day=0;setDay(0);replay()}
+    seen($('runners'),()=>rise($('runners')));seen($('podium'),()=>rise($('podium')));
+    seen($('lb').closest('table').tHead,()=>rise($('lb')));
+    seen($('duel'),()=>duel(true));seen($('stack'),()=>rise($('stack')));seen($('hist'),()=>rise($('hist')));
+    seen($('bars'),()=>{if(!calm.matches&&!rtimer&&ri===months.length-1)playRace()});
   }
 }
+let lastW=innerWidth;addEventListener('resize',()=>{if(innerWidth===lastW)return;lastW=innerWidth;drawTrack();if(runners.length)renderCharts()});
 
-// ══════════════════════════════════════════════════
-//  EXPORT LEADERBOARD  (Feature 6)
-// ══════════════════════════════════════════════════
-// html2canvas (~200 KB) is only needed for this one button, so it is fetched
-// on first use instead of on every page load.
-let _h2cPromise=null;
-function loadHtml2Canvas(){
-  if (typeof html2canvas!=='undefined') return Promise.resolve(true);
-  if (_h2cPromise) return _h2cPromise;
-  _h2cPromise=new Promise((resolve)=>{
-    const s=document.createElement('script');
-    s.src='https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
-    s.onload=()=>resolve(true);
-    s.onerror=()=>resolve(false);
-    document.head.appendChild(s);
-  });
-  return _h2cPromise;
+drawTrack();warmUp();
+try{const c=!window.SNAPSHOT&&JSON.parse(localStorage.getItem('sso-run'));if(c?.runners?.length)use(c)}catch{}
+load();
 }
-
-async function exportLeaderboard(){
-  const btn=document.querySelector('.export-btn');
-  const el=document.querySelector('#view-leaderboard .card');
-  if(btn){btn.textContent='⏳ Saving...';btn.disabled=true;}
-
-  const ok = el ? await loadHtml2Canvas() : false;
-  if(ok && el){
-    try{
-      const canvas=await html2canvas(el,{backgroundColor:'#ffffff',scale:2,logging:false,useCORS:true});
-      const a=document.createElement('a');a.download='sso-leaderboard.png';a.href=canvas.toDataURL();a.click();
-      if(btn){btn.textContent='✓ Saved!';btn.disabled=false;setTimeout(()=>{btn.innerHTML='📸 Share';},2200);}
-      return;
-    }catch(e){/* fall through to text export */}
-  }
-  if(btn){btn.disabled=false;}
-
-  const lines=['🏆 SSO Running Challenge — Leaderboard',''];
-  state.runners.slice(0,10).forEach((r,i)=>{
-    const m=['🥇','🥈','🥉'];
-    lines.push(`${m[i]||((i+1)+'. ')}${r.name} (${r.team}) — ${r.total.toLocaleString()} KM`);
-  });
-  lines.push('','📊 https://supakitzz.github.io/sso-running-challenge/');
-  navigator.clipboard?.writeText(lines.join('\n'));
-  if(btn){btn.textContent='✓ Copied!';setTimeout(()=>{btn.innerHTML='📸 Share';},2000);}
-}
-
-// ══════════════════════════════════════════════════
-//  INDIVIDUAL RACE VIEW  (updated)
-// ══════════════════════════════════════════════════
-function renderTeamRace() {
-  const r = state.runners;
-  const _MO={S0:0,Jan:1,Feb:2,Mar:3,Apr:4,May:5,Jun:6,Jul:7,July:7,Aug:8,Sep:9,Oct:10,Nov:11,Dec:12};
-  function _moVal(s){const m=s.match(/^([A-Za-z]+)(\d+)$/);if(!m)return 0;const yr=+m[2]+(+m[2]<50?2000:1900);return yr*100+(_MO[m[1]]||0);}
-  const allMos = [...new Set(r.flatMap(x => Object.keys(x.monthly||{})))].sort((a,b)=>_moVal(a)-_moVal(b));
-  if (!allMos.length) return;
-  const pillsEl = document.getElementById('race-month-pills');
-  if (pillsEl) {
-    pillsEl.innerHTML = allMos.map(m =>
-      `<div class="race-mo-pill" data-mo="${m}" onclick="renderRaceMonth('${m}')">${m}</div>`
-    ).join('');
-  }
-  renderRaceMonth(allMos[allMos.length - 1]);
-}
-
-function renderRaceMonth(month) {
-  const r = state.runners;
-  const TC = {STREAM:'#3b82f6',SSO:'#8b5cf6',CGC:'#10b981'};
-  const TG = {STREAM:'linear-gradient(90deg,#2563eb,#60a5fa)',SSO:'linear-gradient(90deg,#7c3aed,#a78bfa)',CGC:'linear-gradient(90deg,#059669,#34d399)'};
-  const medals = ['🥇','🥈','🥉'];
-
-  document.querySelectorAll('.race-mo-pill').forEach(p => p.classList.toggle('on', p.dataset.mo === month));
-  const tag = document.getElementById('race-mo-tag');
-  if (tag) tag.textContent = month;
-
-  const data = r.map(x => ({...x, mk: x.monthly?.[month]||0})).filter(x => x.mk > 0).sort((a,b) => b.mk - a.mk);
-
-  // Supplement with current month tab runners (handles month key mismatch e.g. 'July26' vs 'July2026')
-  if (state.currentMonth?.runners?.length) {
-    const cmTab = state.currentMonth.tab; // e.g. 'July2026'
-    const moM = month.match(/^([A-Za-z]+)(\d{2})$/);
-    const tabMatch = moM && cmTab.startsWith(moM[1]) && cmTab.includes(moM[2]);
-    if (tabMatch) {
-      state.currentMonth.runners.forEach(cmR => {
-        if ((cmR.km||0) <= 0) return;
-        // Try exact name match first → update mk if currentMonth is more recent
-        const existing = data.find(d => d.name === cmR.runner);
-        if (existing) {
-          if (cmR.km > existing.mk) existing.mk = cmR.km;
-          return;
-        }
-        // Only add as new entry if runner is in All Summary with a valid company team
-        const base = r.find(x => x.name === cmR.runner);
-        const validTeam = base && /^(STREAM|SSO|CGC)$/i.test(base.team||'');
-        if (validTeam) {
-          data.push({name: cmR.runner, team: base.team, monthly:{}, total: base.total||0, mk: cmR.km});
-        }
-      });
-      data.sort((a,b) => b.mk - a.mk);
-    }
-  }
-
-  const barsEl = document.getElementById('race-individual-bars');
-  if (!barsEl) return;
-
-  if (!data.length) {
-    barsEl.innerHTML = `<p style="color:var(--muted);text-align:center;padding:24px">No data for ${month}</p>`;
-    return;
-  }
-
-  const maxKm = data[0].mk;
-  barsEl.innerHTML = data.map((x, i) => {
-    const t = (x.team||'OTHER').toUpperCase();
-    const col = TC[t]||'#64748b';
-    const grad = TG[t]||'linear-gradient(90deg,#64748b,#94a3b8)';
-    const rankEl = i < 3
-      ? `<span style="font-size:18px">${medals[i]}</span>`
-      : `<span style="font-size:11px;font-weight:700;color:rgba(15,23,42,.4)">${i+1}</span>`;
-    const pct = Math.round(x.mk/maxKm*100);
-    return `<div class="irace-row">
-      <div class="irace-rank">${rankEl}</div>
-      <div class="irace-av" style="background:${col};cursor:pointer" onclick="showRunnerProfile(encodeURIComponent('${x.name}'))">${x.name.slice(0,2).toUpperCase()}</div>
-      <div class="irace-meta">
-        <div class="irace-name">${x.name}<span style="font-size:10px;font-weight:700;color:${col};margin-left:6px">${t}</span></div>
-        <div class="irace-bar-bg"><div class="irace-bar-fill" id="ibar-${i}" style="width:0%;background:${grad}" data-w="${pct}"></div></div>
-      </div>
-      <div class="irace-km" style="color:${col}">${x.mk} KM</div>
-    </div>`;
-  }).join('');
-
-  setTimeout(() => {
-    data.forEach((_, i) => {const b=document.getElementById('ibar-'+i);if(b)b.style.width=b.dataset.w+'%';});
-  }, 80);
-
-  // KPI cards
-  const totalKm = data.reduce((s,x) => s+x.mk, 0);
-  const avgKm = Math.round(totalKm/data.length);
-  const kpiEl = document.getElementById('race-month-kpis');
-  if (kpiEl) {
-    kpiEl.innerHTML = `
-      <div class="stat"><div class="bar" style="background:linear-gradient(90deg,#3b82f6,#60a5fa)"></div><div class="stat-icon">🏃</div><div class="stat-val" style="font-size:26px">${data.length}</div><div class="stat-label">Runners</div></div>
-      <div class="stat"><div class="bar" style="background:linear-gradient(90deg,#f59e0b,#fbbf24)"></div><div class="stat-icon">📍</div><div class="stat-val" style="font-size:26px">${totalKm.toLocaleString()}</div><div class="stat-label">Total KM</div></div>
-      <div class="stat"><div class="bar" style="background:linear-gradient(90deg,#10b981,#34d399)"></div><div class="stat-icon">⚖️</div><div class="stat-val" style="font-size:26px">${avgKm}</div><div class="stat-label">Avg KM</div></div>
-      <div class="stat"><div class="bar" style="background:linear-gradient(90deg,#8b5cf6,#a78bfa)"></div><div class="stat-icon">👑</div><div class="stat-val" style="font-size:20px;letter-spacing:-.3px">${data[0]?.name||'–'}</div><div class="stat-label">Top runner</div></div>`;
-  }
-
-  // Company breakdown
-  const coEl = document.getElementById('race-company-breakdown');
-  if (coEl) {
-    const cd = {};
-    data.forEach(x => {const t=(x.team||'OTHER').toUpperCase();if(!cd[t])cd[t]={km:0,cnt:0};cd[t].km+=x.mk;cd[t].cnt++;});
-    const mx = Math.max(...Object.values(cd).map(c=>c.km),1);
-    coEl.innerHTML = Object.entries(cd).sort((a,b)=>b[1].km-a[1].km).map(([name,d])=>`
-      <div class="co-row">
-        <div class="co-dot" style="background:${TC[name]||'#64748b'}"></div>
-        <div class="co-name" style="color:${TC[name]||'#64748b'}">${name}</div>
-        <div class="co-bg"><div class="co-fill" style="width:${Math.round(d.km/mx*100)}%;background:${TC[name]||'#64748b'}"></div></div>
-        <div class="co-stat"><div class="co-km">${d.km.toLocaleString()} KM</div><div class="co-ppl">${d.cnt} runners</div></div>
-      </div>`).join('');
-  }
-}
-// =================================================
-//  INIT
-// =================================================
-document.addEventListener('DOMContentLoaded',function(){
-  applyChartDefaults();
-  initProfileDialog();
-  fetchData(false);
-  startCountdown();
-});
 </script>
-
-<!-- RUNNER PROFILE MODAL -->
-<dialog class="modal-overlay" id="profile-modal" closedby="any" aria-labelledby="profile-dialog-title">
-  <div class="modal-box">
-    <button class="modal-close" onclick="closeProfile()" aria-label="Close runner profile">&#215;</button>
-    <div style="padding:28px 28px 0">
-      <div id="profile-header"></div>
-    </div>
-    <div style="padding:20px 28px 28px">
-      <div style="font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:rgba(15,23,42,.4);margin-bottom:12px">MONTHLY HISTORY</div>
-      <div class="ch ch-200"><canvas id="profileChart"></canvas></div>
-      <div id="profile-stats" style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:20px"></div>
-      <div style="margin-top:20px">
-        <div style="font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:rgba(15,23,42,.4);margin-bottom:10px">ALL MONTHS</div>
-        <div id="profile-months" style="display:flex;flex-wrap:wrap;gap:6px"></div>
-      </div>
-    </div>
-  </div>
-</dialog>
-</div><!-- /content-area -->
 </body>
 </html>
